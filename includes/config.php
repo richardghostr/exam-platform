@@ -3,10 +3,11 @@
 define('SITE_NAME', 'ExamSafe');
 define('SITE_URL', 'http://localhost/exam-platform/');
 
-// SMTP Configuration
-define('SMTP_HOST', 'smtp.gmail.com');
-define('SMTP_USER', 'richardtiomela4@gmail.com');
-define('SMTP_PASS', 'teur cihu ajju tczp');
+// SMTP Configuration — les identifiants ne doivent JAMAIS être écrits dans le code.
+// Définir SMTP_USER et SMTP_PASS dans l'environnement du serveur (ex. SetEnv dans Apache).
+define('SMTP_HOST', getenv('SMTP_HOST') ?: 'smtp.gmail.com');
+define('SMTP_USER', getenv('SMTP_USER') ?: '');
+define('SMTP_PASS', getenv('SMTP_PASS') ?: '');
 define('SMTP_SECURE', 'tls');  // 'ssl' ou 'tls'
 define('SMTP_PORT', 587);      // 465 pour SSL, 587 pour TLS
 define('FROM_EMAIL', 'noreply@examsafe.com');

@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+/*
+ * ExamSafe — système de design « copie double ».
+ * Papier, encre bleue, quadrillage Seyès, marge rouge du correcteur.
+ * Le rouge est réservé à ce qui demande l'attention d'un humain (incidents, copies à corriger, erreurs).
+ */
+@theme {
+  --color-paper: #fbfcfe;
+  --color-paper-deep: #f2f5fb;
+  --color-ink: #1f3a93;
+  --color-ink-hover: #182e78;
+  --color-ink-deep: #14204a;
+  --color-graphite: #4a5068;
+  --color-graphite-soft: #6b7189;
+  --color-seyes: #c9d3ee;
+  --color-seyes-soft: #e3e9f7;
+  --color-margin: #d2364b;
+  --color-margin-soft: #fbe9ec;
+  --color-valid: #1e7a55;
+  --color-valid-soft: #e4f3ec;
+
+  --font-sans: var(--font-atkinson), system-ui, sans-serif;
+  --font-serif: var(--font-literata), Georgia, serif;
+  --font-mono: var(--font-atkinson-mono), ui-monospace, monospace;
+
+  --radius-sheet: 6px;
+  --radius-control: 4px;
+}
+
+@layer base {
+  html {
+    color: var(--color-ink-deep);
+    background: var(--color-paper);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.55;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1, h2, h3 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--color-ink-deep);
+  }
+  h1 { font-size: 1.875rem; }
+  h2 { font-size: 1.375rem; }
+  h3 { font-size: 1.125rem; }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  ::selection { background: var(--color-seyes); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+}
+
+@layer components {
+  /* Quadrillage Seyès : interligne 8 mm (4 lignes fines + 1 forte), réduit à l'écran. */
+  .paper-seyes {
+    background-color: var(--color-paper);
+    background-image:
+      linear-gradient(to bottom, var(--color-seyes) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--color-seyes-soft) 1px, transparent 1px),
+      linear-gradient(to right, var(--color-seyes) 1px, transparent 1px);
+    background-size: 100% 32px, 100% 8px, 32px 100%;
+  }
+
+  /* La marge rouge : séparation verticale entre la marge (navigation) et la copie (contenu). */
+  .margin-rule {
+    box-shadow: inset -2px 0 0 var(--color-margin);
+  }
+
+  .figure {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}

@@ -1,0 +1,36 @@
+"""Tâches asynchrones (Procrastinate, file stockée dans PostgreSQL). Même code que l'API.
+
+Lancement : procrastinate --app=app.worker.app worker
+"""
+
+from datetime import timedelta
+
+import procrastinate
+from sqlalchemy import delete, or_
+
+from app.core.config import get_settings
+from app.core.db import SessionLocal, utcnow
+from app.modules.iam.models import AuthToken, Session
+
+
+def libpq_url(sqlalchemy_url: str) -> str:
+    """`postgresql+psycopg://…` (SQLAlchemy) → `postgresql://…` (libpq)."""
+    return sqlalchemy_url.replace("postgresql+psycopg://", "postgresql://", 1)
+
+
+app = procrastinate.App(
+    connector=procrastinate.PsycopgConnector(conninfo=libpq_url(get_settings().database_url)),
+    import_paths=["app.worker"],
+)
+
+
+@app.periodic(cron="0 3 * * *")
+@app.task(queue="maintenance", name="purge_expired_auth")
+async def purge_expired_auth(timestamp: int) -> int:
+    """Purge quotidienne des sessions et jetons expirés (minimisation des données)."""
+    cutoff = utcnow() - timedelta(days=7)
+    async with SessionLocal() as db, db.begin():
+        s = await db.execute(delete(Session).where(
+            or_(Session.expires_at < cutoff, Session.revoked_at < cutoff)))
+        t = await db.execute(delete(AuthToken).where(AuthToken.expires_at < cutoff))
+    return (s.rowcount or 0) + (t.rowcount or 0)
