@@ -20,15 +20,23 @@ def _url() -> str:
     return config.attributes.get("database_url") or get_settings().database_url
 
 
+def _include_object(obj, name, type_, reflected, compare_to) -> bool:
+    """Les tables de la file Procrastinate sont créées par leur propre migration : ne pas les comparer."""
+    table = name if type_ == "table" else getattr(getattr(obj, "table", None), "name", "")
+    return not (table or "").startswith("procrastinate_")
+
+
 def run_migrations_offline() -> None:
-    context.configure(url=_url(), target_metadata=target_metadata, literal_binds=True,
+    context.configure(url=_url(), target_metadata=target_metadata, include_object=_include_object,
+                      literal_binds=True,
                       compare_type=True)
     with context.begin_transaction():
         context.run_migrations()
 
 
 def _do_run(connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
+    context.configure(connection=connection, target_metadata=target_metadata, compare_type=True,
+                      include_object=_include_object)
     with context.begin_transaction():
         context.run_migrations()
 

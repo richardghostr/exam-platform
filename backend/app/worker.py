@@ -34,3 +34,13 @@ async def purge_expired_auth(timestamp: int) -> int:
             or_(Session.expires_at < cutoff, Session.revoked_at < cutoff)))
         t = await db.execute(delete(AuthToken).where(AuthToken.expires_at < cutoff))
     return (s.rowcount or 0) + (t.rowcount or 0)
+
+
+@app.periodic(cron="* * * * *")
+@app.task(queue="exams", name="sweep_expired_attempts", queueing_lock="sweep_expired_attempts")
+async def sweep_expired_attempts(timestamp: int) -> int:
+    """Remet chaque minute les copies dont le temps est écoulé (navigateur fermé, coupure réseau…)."""
+    from app.modules.attempts.service import sweep_expired
+
+    async with SessionLocal() as db, db.begin():
+        return await sweep_expired(db)

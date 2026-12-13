@@ -1,8 +1,34 @@
 """Registre de tous les modèles : importé par Alembic et par les tests."""
 
 from app.core.db import Base
+from app.modules.academics.models import ClassMember, SchoolClass, Subject
+from app.modules.attempts.models import Answer, AnswerGrade, Attempt, Notification
 from app.modules.audit.models import AuditLog
+from app.modules.exams.models import Exam, ExamAssignment, ExamItem, ExamSection, ExamVersion
 from app.modules.iam.models import AuthToken, Session, User
 from app.modules.organizations.models import Membership, Organization
+from app.modules.questions.models import Question, QuestionOption
 
-__all__ = ["AuditLog", "AuthToken", "Base", "Membership", "Organization", "Session", "User"]
+__all__ = [
+    "Answer",
+    "AnswerGrade",
+    "Attempt",
+    "AuditLog",
+    "AuthToken",
+    "Base",
+    "ClassMember",
+    "Exam",
+    "ExamAssignment",
+    "ExamItem",
+    "ExamSection",
+    "ExamVersion",
+    "Membership",
+    "Notification",
+    "Organization",
+    "Question",
+    "QuestionOption",
+    "SchoolClass",
+    "Session",
+    "Subject",
+    "User",
+]

@@ -10,8 +10,12 @@ from app.core.db import engine
 from app.core.errors import install_error_handlers, problem
 from app.core.logging import configure_logging
 from app.core.redis import get_redis
+from app.modules.academics.router import router as academics_router
+from app.modules.attempts.router import router as attempts_router
+from app.modules.exams.router import router as exams_router
 from app.modules.iam.router import router as auth_router
 from app.modules.organizations.router import org_router, platform_router
+from app.modules.questions.router import router as questions_router
 
 settings = get_settings()
 configure_logging()
@@ -53,6 +57,10 @@ api = APIRouter(prefix="/api/v1")
 api.include_router(auth_router)
 api.include_router(platform_router)
 api.include_router(org_router)
+api.include_router(academics_router)
+api.include_router(questions_router)
+api.include_router(exams_router)
+api.include_router(attempts_router)
 app.include_router(api)
 
 
