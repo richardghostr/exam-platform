@@ -1,13 +1,14 @@
 "use client";
 
 import clsx from "clsx";
-import { Flag } from "lucide-react";
+import { Camera, Flag, Maximize, Mic, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { WithRouteId } from "@/components/route-id";
 import { Button, ButtonLink, Loading, Notice } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { TYPE_LABELS, points, type AttemptView, type ItemView, type Response } from "@/lib/exams";
+import { ProctoringSession, type ProctoringStatus, type SensorState } from "@/lib/proctoring";
 
 type SaveState = "idle" | "pending" | "saved" | "error";
 type Entry = { response: Response; flagged: boolean; revision: number; state: SaveState };
@@ -72,6 +73,28 @@ function TakeExam({ id }: { id: string }) {
     return () => clearInterval(t);
   }, []);
 
+  // Surveillance : démarrée seulement pour une copie en cours d'un examen surveillé, après consentement.
+  const proctoring = useRef<ProctoringSession | null>(null);
+  const [watch, setWatch] = useState<ProctoringStatus | null>(null);
+  const [session, setSession] = useState<ProctoringSession | null>(null);
+  const supervised = Boolean(view?.proctoring.enabled && view.proctoring_consent_at && view.status === "in_progress");
+  useEffect(() => {
+    if (!supervised || !view) return;
+    const current = new ProctoringSession(id, view.proctoring, setWatch);
+    proctoring.current = current;
+    const t = setTimeout(() => {
+      current.start();
+      setSession(current);
+    }, 0);
+    return () => {
+      clearTimeout(t);
+      void current.stop();
+      proctoring.current = null;
+    };
+    // `view` change à chaque rechargement ; la session ne dépend que de la politique et de l'état de la copie.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supervised, id]);
+
   const items = useMemo(() => view?.sections.flatMap((s) => s.items.map((it) => ({ ...it, section: s.title }))) ?? [], [view]);
   const remaining = view ? (new Date(view.deadline_at).getTime() - (now + offset)) / 1000 : 0;
   const open = view?.status === "in_progress" && !closedReason;
@@ -120,6 +143,8 @@ function TakeExam({ id }: { id: string }) {
     async (auto: boolean) => {
       setSubmitting(true);
       await flush();
+      await proctoring.current?.stop();
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
       try {
         await api(`/student/attempts/${id}/submit`, { method: "POST" });
         setSubmittedBy(auto ? "timeout" : "user");
@@ -193,10 +218,18 @@ function TakeExam({ id }: { id: string }) {
       </header>
 
       {closedReason && <Notice tone="error">{closedReason}</Notice>}
+      {supervised && watch && <WatchPanel status={watch} session={session} camera={view.proctoring.camera} microphone={view.proctoring.microphone} />}
       {index === 0 && view.instructions && <Notice>{view.instructions}</Notice>}
 
       <div className="grid gap-8 lg:grid-cols-[1fr_14rem]">
-        <article aria-labelledby="enonce" className="paper-seyes rounded-sheet border border-seyes p-1">
+        <article aria-labelledby="enonce" className="paper-seyes relative rounded-sheet border border-seyes p-1">
+          {supervised && view.proctoring.fullscreen_required && watch && !watch.fullscreen && (
+            <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-4 rounded-sheet bg-paper p-6 text-center">
+              <Maximize className="size-8 text-ink" aria-hidden />
+              <p className="max-w-sm">Cet examen se passe en plein écran. Les questions s&apos;affichent dès que vous y êtes ; chaque sortie est signalée à votre enseignant.</p>
+              <Button onClick={() => document.documentElement.requestFullscreen().catch(() => undefined)}>Passer en plein écran</Button>
+            </div>
+          )}
           <div className="rounded-sheet bg-paper/95 p-6">
             {item.section && <p className="mb-1 text-sm text-graphite">{item.section}</p>}
             <p className="mb-3 text-sm text-graphite">
@@ -257,6 +290,47 @@ function TakeExam({ id }: { id: string }) {
         </aside>
       </div>
     </div>
+  );
+}
+
+const SENSOR_TEXT: Record<SensorState, string> = {
+  off: "éteint",
+  starting: "démarrage…",
+  active: "actif",
+  denied: "accès refusé",
+  unavailable: "indisponible",
+};
+
+/** Ce que l'étudiant voit de sa propre surveillance : rien n'est caché. */
+function WatchPanel({ status, session, camera, microphone }: { status: ProctoringStatus; session: ProctoringSession | null; camera: boolean; microphone: boolean }) {
+  const preview = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (el) session?.attachPreview(el);
+    },
+    [session],
+  );
+  const problem = (camera && (status.camera === "denied" || status.camera === "unavailable")) || (microphone && (status.microphone === "denied" || status.microphone === "unavailable"));
+  return (
+    <section aria-label="Surveillance de l'examen" className="flex flex-wrap items-center gap-4 rounded-sheet border border-seyes bg-white px-4 py-3 text-sm">
+      {camera && <div ref={preview} className="h-16 w-20 shrink-0 overflow-hidden rounded-control bg-paper-deep" />}
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className="flex items-center gap-2 font-semibold text-ink-deep">
+          <ShieldCheck className="size-4 text-ink" aria-hidden /> Examen surveillé
+        </p>
+        <p className="flex flex-wrap gap-x-4 gap-y-1 text-graphite">
+          {camera && <span className="inline-flex items-center gap-1"><Camera className="size-3.5" aria-hidden /> Caméra : {SENSOR_TEXT[status.camera]}</span>}
+          {microphone && <span className="inline-flex items-center gap-1"><Mic className="size-3.5" aria-hidden /> Micro : {SENSOR_TEXT[status.microphone]}</span>}
+          <span>Images et sons sont analysés sur votre appareil ; seuls des signaux horodatés sont transmis.</span>
+          {status.queued > 0 && <span>{status.queued} signal(aux) en attente d&apos;envoi</span>}
+        </p>
+        {problem && (
+          <p className="text-margin">
+            Un appareil demandé par l&apos;examen n&apos;est pas accessible. Votre enseignant en est informé ; vous pouvez continuer à composer. Pour
+            le réactiver, autorisez-le dans les réglages du navigateur puis rechargez la page.
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
 

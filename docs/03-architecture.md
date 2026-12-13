@@ -184,6 +184,8 @@ ai/
 
 ## 8. Surveillance
 
+> Ce qui a été réellement livré, et ses écarts avec cette cible : [08 — Surveillance](08-surveillance.md).
+
 ### 8.1 Dans le navigateur
 
 ```

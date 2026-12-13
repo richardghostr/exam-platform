@@ -33,6 +33,7 @@ from app.modules.attempts.schemas import (
     GradeEntry,
     ItemView,
     OptionView,
+    ProctoringInfo,
     ResultItem,
     ResultOut,
     ReviewItem,
@@ -192,6 +193,7 @@ async def list_student_exams(db: AsyncSession, ctx: Context) -> list[StudentExam
                 and in_progress is None
                 and len(mine) < e.max_attempts
                 and v is not None,
+                proctoring=proctoring_info(e),
                 results=[
                     AttemptBrief(
                         attempt_id=a.id,
@@ -211,7 +213,27 @@ async def list_student_exams(db: AsyncSession, ctx: Context) -> list[StudentExam
 # ---------------------------------------------------------------- étudiant : passage
 
 
-async def start(db: AsyncSession, ctx: Context, exam_id: uuid.UUID, ip: str | None) -> Attempt:
+def proctoring_info(exam: Exam) -> ProctoringInfo:
+    p = exam.proctoring_policy or {}
+    if not p.get("enabled"):
+        return ProctoringInfo()
+    return ProctoringInfo(
+        enabled=True,
+        camera=bool(p.get("camera")),
+        microphone=bool(p.get("microphone")),
+        browser=bool(p.get("browser")),
+        fullscreen_required=bool(p.get("fullscreen_required")),
+    )
+
+
+class ConsentRequired(AppError):
+    status = 409
+    code = "consent_required"
+
+
+async def start(
+    db: AsyncSession, ctx: Context, exam_id: uuid.UUID, ip: str | None, *, proctoring_consent: bool = False
+) -> Attempt:
     org_id = ctx.require_org()
     exam = await db.scalar(select(Exam).where(Exam.id == exam_id, Exam.organization_id == org_id))
     if not exam or not await exams.is_assigned(db, exam.id, ctx.user.id):
@@ -235,6 +257,10 @@ async def start(db: AsyncSession, ctx: Context, exam_id: uuid.UUID, ip: str | No
     )
     if used >= exam.max_attempts:
         raise Conflict("Vous avez utilisé toutes vos tentatives pour cet examen.")
+    supervised = proctoring_info(exam).enabled
+    if supervised and not proctoring_consent:
+        # Pas de surveillance à l'insu de l'étudiant : il doit avoir lu ce qui est observé et l'accepter.
+        raise ConsentRequired("Cet examen est surveillé : votre consentement explicite est nécessaire.")
     version = await exams.latest_version(db, exam.id)
     now = utcnow()
     attempt = Attempt(
@@ -250,6 +276,7 @@ async def start(db: AsyncSession, ctx: Context, exam_id: uuid.UUID, ip: str | No
         max_points=version.max_points,
         pending_reviews=0,
         ip=ip,
+        proctoring_consent_at=now if supervised else None,
     )
     try:
         async with db.begin_nested():
@@ -274,6 +301,7 @@ async def start(db: AsyncSession, ctx: Context, exam_id: uuid.UUID, ip: str | No
         entity_id=attempt.id,
         ip=ip,
         exam_id=str(exam.id),
+        proctoring_consent=supervised,
     )
     return attempt
 
@@ -328,6 +356,7 @@ async def view(db: AsyncSession, ctx: Context, attempt_id: uuid.UUID) -> Attempt
             )
         sections.append(SectionView(title=title, items=views))
     now = utcnow()
+    exam = await db.get(Exam, attempt.exam_id)
     return AttemptView(
         id=attempt.id,
         exam_id=attempt.exam_id,
@@ -343,6 +372,8 @@ async def view(db: AsyncSession, ctx: Context, attempt_id: uuid.UUID) -> Attempt
         sections=sections,
         answered=answered,
         total=total,
+        proctoring=proctoring_info(exam),
+        proctoring_consent_at=attempt.proctoring_consent_at,
     )
 
 
@@ -511,6 +542,9 @@ async def _rows(db: AsyncSession, attempts: list[Attempt]) -> list[AttemptRow]:
         if attempts
         else {}
     )
+    from app.modules.proctoring.service import open_counts  # import local : proctoring dépend d'attempts
+
+    incidents = await open_counts(db, [a.id for a in attempts]) if attempts else {}
     return [
         AttemptRow(
             id=a.id,
@@ -524,6 +558,7 @@ async def _rows(db: AsyncSession, attempts: list[Attempt]) -> list[AttemptRow]:
             score_points=float(a.score_points) if a.score_points is not None else None,
             max_points=float(a.max_points),
             pending_reviews=a.pending_reviews,
+            open_incidents=incidents.get(a.id, 0),
         )
         for a in attempts
     ]

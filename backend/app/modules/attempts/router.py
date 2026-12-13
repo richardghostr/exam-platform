@@ -17,6 +17,7 @@ from app.modules.attempts.schemas import (
     PublishResultsOut,
     ResultOut,
     ReviewOut,
+    StartIn,
     StudentExamOut,
     SubmitOut,
 )
@@ -36,8 +37,11 @@ async def my_exams(ctx: Student, db: DB):
 @router.post(
     "/student/exams/{exam_id}/attempts", response_model=AttemptView, status_code=status.HTTP_201_CREATED
 )
-async def start_attempt(exam_id: uuid.UUID, ctx: Student, db: DB, request: Request):
-    attempt = await service.start(db, ctx, exam_id, client_ip(request))
+async def start_attempt(
+    exam_id: uuid.UUID, ctx: Student, db: DB, request: Request, body: StartIn | None = None
+):
+    consent = body.proctoring_consent if body else False
+    attempt = await service.start(db, ctx, exam_id, client_ip(request), proctoring_consent=consent)
     return await service.view(db, ctx, attempt.id)
 
 

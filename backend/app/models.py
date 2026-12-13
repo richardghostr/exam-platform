@@ -6,7 +6,9 @@ from app.modules.attempts.models import Answer, AnswerGrade, Attempt, Notificati
 from app.modules.audit.models import AuditLog
 from app.modules.exams.models import Exam, ExamAssignment, ExamItem, ExamSection, ExamVersion
 from app.modules.iam.models import AuthToken, Session, User
+from app.modules.legacy.models import LegacyIdMap
 from app.modules.organizations.models import Membership, Organization
+from app.modules.proctoring.models import Incident, IncidentDecision, ProctoringEvent
 from app.modules.questions.models import Question, QuestionOption
 
 __all__ = [
@@ -22,9 +24,13 @@ __all__ = [
     "ExamItem",
     "ExamSection",
     "ExamVersion",
+    "Incident",
+    "IncidentDecision",
+    "LegacyIdMap",
     "Membership",
     "Notification",
     "Organization",
+    "ProctoringEvent",
     "Question",
     "QuestionOption",
     "SchoolClass",

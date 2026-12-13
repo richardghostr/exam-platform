@@ -11,6 +11,7 @@ from app.modules.exams.models import Exam, ExamAssignment
 from app.modules.iam.models import User
 from app.modules.legacy.migrate import migrate
 from app.modules.organizations.models import Membership
+from app.modules.proctoring.models import Incident
 from app.modules.questions.models import Question
 from tests.conftest import login
 
@@ -242,7 +243,28 @@ def legacy_data() -> dict[str, list[dict]]:
                 "created_at": PAST,
             }
         ],
-        "proctoring_incidents": [{"id": 1}],
+        "proctoring_incidents": [
+            {
+                "id": 1,
+                "attempt_id": 30,
+                "incident_type": "tab_change",
+                "severity": "medium",
+                "description": "Changement d'onglet ou de fenêtre",
+                "status": "pending",
+                "timestamp": PAST + timedelta(minutes=12),
+                "image_path": "uploads/proctoring/1.jpg",
+            },
+            {  # résultats publiés au-delà du délai de conservation : laissé dans la v1
+                "id": 2,
+                "attempt_id": 33,
+                "incident_type": "copy_paste",
+                "status": "reviewed",
+                "notes": "Vu avec l'élève.",
+                "timestamp": PAST + timedelta(hours=1),
+            },
+            {"id": 3, "attempt_id": 30, "incident_type": "inactivity", "timestamp": PAST},
+            {"id": 4, "attempt_id": 404, "incident_type": "tab_change", "timestamp": PAST},
+        ],
         "face_descriptors": [{"id": 1}],
     }
 
@@ -257,7 +279,9 @@ async def count(model) -> int:
         return await db.scalar(select(func.count()).select_from(model))
 
 
-async def test_migration_preserves_accounts_grades_and_reports_anomalies(make_client):
+async def test_migration_preserves_accounts_grades_and_reports_anomalies(make_client, monkeypatch):
+    # Conservation de 10 jours : la copie corrigée il y a 28 jours est hors délai, l'autre non publiée.
+    monkeypatch.setattr("app.modules.proctoring.service.DEFAULT_RETENTION_DAYS", 10)
     report = (await run()).as_dict()
     messages = " | ".join(a["message"] for a in report["anomalies"])
 
@@ -302,9 +326,18 @@ async def test_migration_preserves_accounts_grades_and_reports_anomalies(make_cl
         assert float(late.score_points) == 1  # vrai/faux juste
 
     assert report["counts"]["exam_attempts"]["migrées"] == 2
-    assert any("biométrique" in n for n in report["notes"]) and any(
-        "surveillance" in n for n in report["notes"]
-    )
+    assert any("biométrique" in n for n in report["notes"])
+
+    # Surveillance : un incident repris (à revoir, avec son contexte d'origine), un hors délai, deux écarts.
+    assert report["counts"]["proctoring_incidents"] == {
+        "migrés": 1,
+        "hors délai de conservation, laissés dans la v1": 1,
+    }
+    assert "Type « inactivity » sans équivalent v2" in messages and "Copie introuvable : non repris." in messages
+    async with SessionLocal() as db:
+        incident = await db.scalar(select(Incident))
+        assert (incident.type, incident.status, incident.severity) == ("tab_hidden", "open", "medium")
+        assert "Changement d'onglet" in incident.summary and "capture existe dans la v1" in incident.summary
 
     # L'étudiant se connecte avec son ancien mot de passe et lit sa copie corrigée avec le commentaire.
     student = make_client()

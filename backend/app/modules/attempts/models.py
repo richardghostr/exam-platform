@@ -55,6 +55,8 @@ class Attempt(IdMixin, Base):
     teacher_comment: Mapped[str | None] = mapped_column(Text)
     graded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ip: Mapped[str | None] = mapped_column(String(45))
+    # Consentement à la surveillance, donné avant le démarrage quand l'examen est surveillé.
+    proctoring_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Answer(IdMixin, Base):

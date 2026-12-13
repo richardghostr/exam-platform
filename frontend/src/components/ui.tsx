@@ -236,9 +236,11 @@ export function Pager({ page, total, size, noun, onChange }: { page: number; tot
 }
 
 /** Lien présenté comme un bouton (navigation, pas d'action) : évite d'imbriquer un bouton dans un lien. */
-export function ButtonLink({ href, variant = "primary", children, className }: { href: string; variant?: "primary" | "secondary"; children: React.ReactNode; className?: string }) {
+/** `reload` : chargement complet de la page (nécessaire quand la page cible a d'autres en-têtes de sécurité). */
+export function ButtonLink({ href, variant = "primary", children, className, reload = false }: { href: string; variant?: "primary" | "secondary"; children: React.ReactNode; className?: string; reload?: boolean }) {
+  const Tag = reload ? "a" : Link;
   return (
-    <Link
+    <Tag
       href={href}
       className={clsx(
         "inline-flex min-h-10 items-center justify-center gap-2 rounded-control px-4 text-[0.9375rem] font-semibold transition-colors",
@@ -247,6 +249,6 @@ export function ButtonLink({ href, variant = "primary", children, className }: {
       )}
     >
       {children}
-    </Link>
+    </Tag>
   );
 }

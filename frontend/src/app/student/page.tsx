@@ -3,10 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AppShell } from "@/components/app-shell";
-import { Badge, Button, ButtonLink, EmptyState, Loading, Notice, PageHeader } from "@/components/ui";
+import { Badge, Button, ButtonLink, Checkbox, EmptyState, Loading, Notice, PageHeader } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { ATTEMPT_STATUS_LABEL, useStudentExams, type AttemptView, type StudentExam } from "@/lib/exams";
 import { formatDateTime } from "@/lib/org";
+import { describePolicy } from "@/lib/proctoring";
 import { useMe } from "@/lib/session";
 
 const PHASE: Record<StudentExam["phase"], { label: string; tone: "ink" | "done" | "neutral" }> = {
@@ -19,14 +20,22 @@ function ExamCard({ exam }: { exam: StudentExam }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const supervised = exam.proctoring.enabled;
+  const devices = exam.proctoring.camera || exam.proctoring.microphone;
 
   async function start() {
     if (!window.confirm(`Commencer « ${exam.title} » ? Vous aurez ${exam.duration_minutes} minutes, et le chronomètre ne s'arrête pas si vous quittez la page.`)) return;
     setPending(true);
     setError(null);
     try {
-      const a = await api<AttemptView>(`/student/exams/${exam.id}/attempts`, { method: "POST" });
-      router.push(`/student/attempts/${a.id}`);
+      const a = await api<AttemptView>(`/student/exams/${exam.id}/attempts`, { method: "POST", body: { proctoring_consent: consent } });
+      if (exam.proctoring.fullscreen_required) await document.documentElement.requestFullscreen().catch(() => undefined);
+      // Caméra ou micro : la page de passage est chargée entièrement pour que son autorisation d'accès
+      // aux appareils (en-tête Permissions-Policy) s'applique ; ailleurs, ils restent interdits.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- chargement complet voulu
+      if (devices) window.location.assign(`/student/attempts/${a.id}`);
+      else router.push(`/student/attempts/${a.id}`);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Impossible de commencer l'examen.");
       setPending(false);
@@ -41,7 +50,7 @@ function ExamCard({ exam }: { exam: StudentExam }) {
           <h3>{exam.title}</h3>
           <p className="mt-1 text-sm text-graphite">
             {exam.subject_name && `${exam.subject_name} · `}
-            {exam.question_count} questions · {exam.duration_minutes} min
+            {exam.question_count} question{exam.question_count > 1 ? "s" : ""} · {exam.duration_minutes} min
           </p>
         </div>
         <Badge tone={PHASE[exam.phase].tone}>{PHASE[exam.phase].label}</Badge>
@@ -64,12 +73,29 @@ function ExamCard({ exam }: { exam: StudentExam }) {
           ))}
         </ul>
       )}
+      {supervised && (exam.can_start || exam.in_progress_attempt_id) && (
+        <div className="mt-4 rounded-control border border-seyes bg-paper px-4 py-3 text-sm">
+          <p className="font-semibold text-ink-deep">Cet examen est surveillé. Pendant l&apos;épreuve sont observés :</p>
+          <ul className="mt-1 list-disc pl-5 text-graphite">
+            {describePolicy(exam.proctoring).map((line) => <li key={line}>{line}</li>)}
+          </ul>
+          <p className="mt-2 text-graphite">
+            Aucune image ni aucun son n&apos;est enregistré ou envoyé. Un signal n&apos;est pas une accusation : votre enseignant examine chacun
+            d&apos;eux avant toute décision. Ces données sont effacées après la période de recours.
+          </p>
+          {exam.can_start && !exam.in_progress_attempt_id && (
+            <div className="mt-2">
+              <Checkbox label="J'ai lu ces conditions et j'accepte la surveillance de cet examen." checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            </div>
+          )}
+        </div>
+      )}
       {error && <div className="mt-3"><Notice tone="error">{error}</Notice></div>}
       <div className="mt-4">
         {exam.in_progress_attempt_id ? (
-          <ButtonLink href={`/student/attempts/${exam.in_progress_attempt_id}`}>Reprendre l&apos;examen</ButtonLink>
+          <ButtonLink href={`/student/attempts/${exam.in_progress_attempt_id}`} reload={devices}>Reprendre l&apos;examen</ButtonLink>
         ) : exam.can_start ? (
-          <Button onClick={start} pending={pending}>{exam.attempts_used ? "Nouvelle tentative" : "Commencer l'examen"}</Button>
+          <Button onClick={start} pending={pending} disabled={supervised && !consent}>{exam.attempts_used ? "Nouvelle tentative" : "Commencer l'examen"}</Button>
         ) : exam.phase === "scheduled" ? (
           <p className="text-sm text-graphite">Ouverture le {formatDateTime(exam.opens_at)}.</p>
         ) : null}

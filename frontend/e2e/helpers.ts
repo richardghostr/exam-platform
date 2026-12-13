@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 
 export const DEMO_PASSWORD = "Demo-ExamSafe-2026";
 export const MAILPIT = process.env.E2E_MAILPIT_URL ?? "http://localhost:8025";
@@ -43,4 +43,20 @@ export async function latestMailTo(address: string): Promise<string> {
 
 export async function expectNoErrors(errors: string[]) {
   expect(errors, errors.join("\n---\n")).toEqual([]);
+}
+
+/** Contexte de navigateur isolé pour un rôle, confirmations acceptées, erreurs console suivies. */
+export async function session(browser: Browser, email: string): Promise<{ page: Page; errors: string[] }> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.on("dialog", (d) => d.accept()); // confirmations (commencer, remettre, fermer)
+  const errors = trackConsoleErrors(page);
+  await login(page, email);
+  return { page, errors };
+}
+
+/** Valeur d'un champ datetime-local (heure locale). */
+export function localInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

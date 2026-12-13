@@ -108,7 +108,7 @@ export function ExamContentEditor({ exam, onSaved }: { exam: ExamDetail; onSaved
           </section>
         ))}
         <p className="mb-4 text-graphite">
-          Total : <span className="figure text-ink-deep">{points(total)}</span> points, {used.size} question{used.size > 1 ? "s" : ""}.
+          Total : <span className="figure text-ink-deep">{points(total)}</span> point{total >= 2 ? "s" : ""}, {used.size} question{used.size > 1 ? "s" : ""}.
         </p>
         {error && <div className="mb-4"><Notice tone="error">{error}</Notice></div>}
         {editable && (

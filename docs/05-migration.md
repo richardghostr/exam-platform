@@ -71,7 +71,7 @@ de la v1, connexion avec l'ancien mot de passe, idempotence).
 | L'admin principal devient administrateur de la plateforme | **Non** : les admins v1 deviennent administrateurs de l'établissement | Ne jamais élever un privilège automatiquement ; `create-platform-admin` reste l'unique voie |
 | `pg_dump` automatique avant migration | Commande documentée dans le README, à lancer avant | Le conteneur de l'API n'embarque pas les outils clients PostgreSQL ; `--dry-run` permet de tout vérifier sans écrire |
 | Conteneur MySQL dédié (profil `migration`) | Lecture du conteneur `legacy-mysql` dans une transaction `READ ONLY` | Même garantie (MySQL refuse toute écriture), sans copie supplémentaire |
-| Incidents de surveillance migrés | **Reportés** : comptés dans le rapport, laissés dans la v1 | Le module de surveillance v2 n'existe pas encore ; rien n'est perdu puisque la base v1 n'est pas modifiée |
+| Incidents de surveillance migrés, images copiées | Depuis le jalon 8 : incidents repris **à revoir**, sans image. Leur description et leurs notes v1 vont dans `incidents.summary`. Un incident `reviewed` devient `under_review`, car la v1 ne dit pas ce qui a été décidé. Types `face_mismatch`, `inactivity` et `shortcut_blocked` : sans équivalent, laissés dans la v1. Incidents d'examens dont les résultats sont publiés depuis plus longtemps que le délai de conservation : laissés dans la v1 | La v2 ne stocke aucune image (doc 08). Un incident hors délai serait effacé par la purge suivante. Rien n'est perdu, puisque la base v1 n'est jamais modifiée |
 
 ### Règles de conversion ajoutées en cours de route
 

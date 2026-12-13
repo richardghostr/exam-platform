@@ -15,6 +15,7 @@ from app.modules.attempts.router import router as attempts_router
 from app.modules.exams.router import router as exams_router
 from app.modules.iam.router import router as auth_router
 from app.modules.organizations.router import org_router, platform_router
+from app.modules.proctoring.router import router as proctoring_router
 from app.modules.questions.router import router as questions_router
 
 settings = get_settings()
@@ -47,9 +48,15 @@ async def request_context(request: Request, call_next):
     response.headers["X-Request-ID"] = request_id
     if request.url.path.startswith("/api/v1"):
         response.headers.setdefault("Cache-Control", "no-store")
-    log.info("request", extra={"request_id": request_id, "path": request.url.path,
-                               "status": response.status_code,
-                               "duration_ms": round((time.perf_counter() - start) * 1000, 1)})
+    log.info(
+        "request",
+        extra={
+            "request_id": request_id,
+            "path": request.url.path,
+            "status": response.status_code,
+            "duration_ms": round((time.perf_counter() - start) * 1000, 1),
+        },
+    )
     return response
 
 
@@ -61,6 +68,7 @@ api.include_router(academics_router)
 api.include_router(questions_router)
 api.include_router(exams_router)
 api.include_router(attempts_router)
+api.include_router(proctoring_router)
 app.include_router(api)
 
 

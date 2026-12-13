@@ -16,11 +16,12 @@ import {
 } from "@/lib/exams";
 import { formatDateTime } from "@/lib/org";
 import { ExamContentEditor } from "./exam-content-editor";
+import { ExamIncidents } from "./exam-incidents";
 import { ExamSettingsForm } from "./exam-settings-form";
 import { PhaseBadge } from "./exam-table";
 import { Badge, Button, Checkbox, EmptyState, FigureRow, Loading, Notice, PageHeader, Tabs } from "./ui";
 
-type Tab = "settings" | "content" | "assignments" | "attempts";
+type Tab = "settings" | "content" | "assignments" | "attempts" | "incidents";
 
 /** Gestion complète d'un examen. `base` : /teacher ou /admin (l'administrateur voit tous les examens de l'établissement). */
 export function ExamManager({ id, base }: { id: string; base: string }) {
@@ -36,7 +37,7 @@ export function ExamManager({ id, base }: { id: string; base: string }) {
 
   return (
     <>
-      <PageHeader title={e.title} description={`${e.question_count} questions · ${points(e.max_points)} points · ${e.duration_minutes} minutes`} actions={<PhaseBadge phase={e.phase} />} />
+      <PageHeader title={e.title} description={`${e.question_count} question${e.question_count > 1 ? "s" : ""} · ${points(e.max_points)} point${e.max_points >= 2 ? "s" : ""} · ${e.duration_minutes} minutes`} actions={<PhaseBadge phase={e.phase} />} />
       <Lifecycle exam={e} base={base} />
       <Tabs<Tab>
         label="Sections de l'examen"
@@ -47,6 +48,7 @@ export function ExamManager({ id, base }: { id: string; base: string }) {
           { id: "settings", label: "Paramètres" },
           { id: "assignments", label: "Attribution" },
           { id: "attempts", label: `Copies (${e.submitted})` },
+          ...(e.proctoring_policy.enabled ? [{ id: "incidents" as const, label: "Surveillance" }] : []),
         ]}
       />
       <div role="tabpanel">
@@ -54,6 +56,7 @@ export function ExamManager({ id, base }: { id: string; base: string }) {
         {tab === "content" && <ExamContentEditor key={`${e.status}-${e.question_count}`} exam={e} onSaved={() => exam.refetch()} />}
         {tab === "assignments" && <Assignments exam={e} />}
         {tab === "attempts" && <Attempts exam={e} base={base} />}
+        {tab === "incidents" && <ExamIncidents exam={e} />}
       </div>
     </>
   );
@@ -212,6 +215,11 @@ function Attempts({ exam, base }: { exam: ExamDetail; base: string }) {
               <td className="py-3 pr-4">
                 <Badge tone={a.status === "submitted" ? "attention" : a.status === "in_progress" ? "ink" : "done"}>{ATTEMPT_STATUS_LABEL[a.status]}</Badge>
                 {a.pending_reviews > 0 && <span className="ml-2 text-sm text-margin">{a.pending_reviews} à corriger</span>}
+                {a.open_incidents > 0 && (
+                  <Link href="?tab=incidents" className="ml-2 text-sm text-margin hover:underline">
+                    {a.open_incidents} signal{a.open_incidents > 1 ? "s" : ""} à vérifier
+                  </Link>
+                )}
               </td>
               <td className="py-3 pr-4 text-sm text-graphite">
                 {a.submitted_at ? `${formatDateTime(a.submitted_at)} (${SUBMIT_REASON_LABEL[a.submit_reason ?? "user"]})` : "—"}

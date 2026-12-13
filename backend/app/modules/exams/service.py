@@ -340,6 +340,9 @@ async def update_settings(db: AsyncSession, ctx: Context, exam_id: uuid.UUID, da
                 "Des étudiants ont déjà composé : la durée, l'ouverture et le nombre de tentatives "
                 "ne peuvent plus être réduits ou déplacés. Vous pouvez prolonger la fermeture."
             )
+        if started and data.proctoring_policy != ProctoringPolicy(**(exam.proctoring_policy or {})):
+            # Les étudiants ont consenti à une surveillance précise : elle ne change pas en cours de route.
+            raise Conflict("Des étudiants ont déjà composé : la surveillance ne peut plus être modifiée.")
     _apply_settings(exam, data)
     await db.flush()
     await audit(

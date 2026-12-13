@@ -34,6 +34,8 @@ from app.modules.exams.models import Exam, ExamAssignment, ExamItem, ExamSection
 from app.modules.iam.models import User
 from app.modules.legacy.models import LegacyIdMap
 from app.modules.organizations.models import Membership, Organization
+from app.modules.proctoring import service as proctoring_service
+from app.modules.proctoring.models import Incident, ProctoringEvent
 from app.modules.questions.models import Question, QuestionOption
 
 PLACEHOLDER_NAMES = {"", "user", "userrr", "user_firstname", "user_lastname", "firstname", "lastname"}
@@ -127,6 +129,20 @@ def _ids(raw) -> list[int]:
     return [int(x) for x in re.findall(r"\d+", text)]
 
 
+# Types de signalement de la v1 (legacy/includes/proctoring.php) → types v2. Sans équivalent :
+# face_mismatch (pas de vérification d'identité en v2), inactivity, shortcut_blocked.
+LEGACY_INCIDENT_TYPES = {
+    "face_missing": "face_absent",
+    "multiple_faces": "multiple_faces",
+    "tab_change": "tab_hidden",
+    "fullscreen_exit": "fullscreen_exit",
+    "copy_paste": "copy",
+    "audio_detected": "speech_detected",
+    "gaze_away": "looking_away",
+    "object_detected": "phone_detected",
+}
+
+
 class Migrator:
     def __init__(
         self, db: AsyncSession, data: dict[str, list[dict]], org: Organization, tz: str, report: Report
@@ -182,6 +198,7 @@ class Migrator:
         await self.attempts()
         await self.notifications()
         await self.activity()
+        await self.proctoring()
         self.not_migrated()
 
     async def users(self) -> None:
@@ -884,14 +901,76 @@ class Migrator:
             self.remember("activity_logs", log["id"], entry.id)
             self.report.count("activity_logs", "migrées")
 
-    def not_migrated(self) -> None:
-        incidents = len(self.data["proctoring_incidents"])
-        if incidents:
-            self.report.notes.append(
-                f"{incidents} incident(s) de surveillance non migré(s) : le module de surveillance v2 "
-                "n'est pas encore livré. Ils restent consultables dans la v1, dont la base "
-                "n'est pas modifiée."
+    async def proctoring(self) -> None:
+        """Incidents de surveillance v1 → incidents v2 à revoir, avec leur description d'origine.
+
+        Seuls ceux encore dans le délai de conservation sont repris : les autres seraient effacés par la
+        purge suivante. Ils restent dans la base v1, qui n'est jamais modifiée.
+        """
+        days = int((self.org.settings or {}).get(
+            "proctoring_retention_days", proctoring_service.DEFAULT_RETENTION_DAYS))
+        horizon = self.now - timedelta(days=days)
+        for i in self.data["proctoring_incidents"]:
+            if self.get("proctoring_incidents", i["id"]):
+                continue
+            attempt_id = self.get("exam_attempts", i.get("attempt_id"))
+            attempt = await self.db.get(Attempt, attempt_id) if attempt_id else None
+            if not attempt:
+                self.report.anomaly("proctoring_incidents", i["id"], "Copie introuvable : non repris.")
+                continue
+            raw = (i.get("incident_type") or "").strip().lower()
+            kind = LEGACY_INCIDENT_TYPES.get(raw)
+            if not kind:
+                self.report.anomaly(
+                    "proctoring_incidents", i["id"], f"Type « {raw} » sans équivalent v2 : laissé dans la v1."
+                )
+                continue
+            exam = await self.db.get(Exam, attempt.exam_id)
+            if exam.results_published_at and exam.results_published_at < horizon:
+                self.report.count("proctoring_incidents", "hors délai de conservation, laissés dans la v1")
+                continue
+            at = self.dt(i.get("timestamp")) or self.dt(i.get("created_at")) or self.now
+            summary = ["Signalement repris de l'application v1."]
+            if i.get("description"):
+                summary.append(str(i["description"]).strip())
+            if i.get("notes"):
+                summary.append(f"Notes de revue (v1) : {str(i['notes']).strip()}")
+            if i.get("image_path"):
+                summary.append("Une capture existe dans la v1 ; elle n'est pas reprise.")
+            incident = Incident(
+                id=new_id(),
+                organization_id=self.org.id,
+                attempt_id=attempt.id,
+                type=kind,
+                severity=i.get("severity") if i.get("severity") in ("low", "medium", "high") else "low",
+                confidence=Decimal("1"),
+                first_at=at,
+                last_at=at,
+                total_seconds=0,
+                event_count=1,
+                # « reviewed » en v1 ne dit pas ce qui a été décidé : la décision reste à prendre.
+                status={"reviewed": "under_review", "dismissed": "dismissed"}.get(i.get("status"), "open"),
+                summary="\n".join(summary)[:5000],
             )
+            self.db.add(incident)
+            self.db.add(
+                ProctoringEvent(
+                    organization_id=self.org.id,
+                    attempt_id=attempt.id,
+                    client_id=new_id(),
+                    type=kind,
+                    source=proctoring_service.SOURCE[kind],
+                    started_at=at,
+                    ended_at=at,
+                    confidence=Decimal("1"),
+                    metrics={"legacy": True},
+                    incident_id=incident.id,
+                )
+            )
+            self.remember("proctoring_incidents", i["id"], incident.id)
+            self.report.count("proctoring_incidents", "migrés")
+
+    def not_migrated(self) -> None:
         faces = len(self.data["face_descriptors"])
         if faces:
             self.report.notes.append(

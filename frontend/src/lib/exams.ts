@@ -186,6 +186,7 @@ export type AttemptRow = {
   score_points: number | null;
   max_points: number;
   pending_reviews: number;
+  open_incidents: number;
 };
 
 export type AttemptStatus = "in_progress" | "submitted" | "graded" | "published" | "voided";
@@ -247,6 +248,8 @@ export const useReview = (attemptId: string) =>
 
 // ---------------------------------------------------------------- étudiant
 
+export type ProctoringInfo = { enabled: boolean; camera: boolean; microphone: boolean; browser: boolean; fullscreen_required: boolean };
+
 export type StudentExam = {
   id: string;
   title: string;
@@ -260,6 +263,7 @@ export type StudentExam = {
   attempts_used: number;
   in_progress_attempt_id: string | null;
   can_start: boolean;
+  proctoring: ProctoringInfo;
   results: { attempt_id: string; number: number; status: AttemptStatus; submitted_at: string | null; result_available: boolean }[];
 };
 
@@ -287,6 +291,8 @@ export type AttemptView = {
   sections: { title: string; items: ItemView[] }[];
   answered: number;
   total: number;
+  proctoring: ProctoringInfo;
+  proctoring_consent_at: string | null;
 };
 
 export type ResultItem = {
@@ -333,3 +339,56 @@ export function toLocalInput(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 export const fromLocalInput = (value: string) => new Date(value).toISOString();
+
+// ---------------------------------------------------------------- surveillance
+
+export type IncidentStatus = "open" | "under_review" | "dismissed" | "confirmed_minor" | "confirmed_major";
+export type Severity = "info" | "low" | "medium" | "high";
+
+export type Incident = {
+  id: string;
+  attempt_id: string;
+  student_name: string;
+  type: string;
+  type_label: string;
+  severity: Severity;
+  confidence: number;
+  first_at: string;
+  last_at: string;
+  total_seconds: number;
+  event_count: number;
+  status: IncidentStatus;
+  summary: string | null;
+  decisions: { decision: IncidentStatus; comment: string | null; decided_by_name: string; created_at: string }[];
+};
+
+export type IncidentDetail = Incident & {
+  events: { type: string; started_at: string; ended_at: string; confidence: number; metrics: Record<string, unknown> }[];
+};
+
+export const INCIDENT_STATUS_LABEL: Record<IncidentStatus, string> = {
+  open: "À examiner",
+  under_review: "En cours d'examen",
+  dismissed: "Écarté",
+  confirmed_minor: "Confirmé (mineur)",
+  confirmed_major: "Confirmé (grave)",
+};
+
+export const SEVERITY_LABEL: Record<Severity, string> = { info: "Information", low: "Faible", medium: "Moyenne", high: "Élevée" };
+
+export const useExamIncidents = (examId: string, enabled = true) =>
+  useQuery({ queryKey: ["incidents", "exam", examId], queryFn: () => api<Incident[]>(`/exams/${examId}/incidents`), enabled });
+export const useIncident = (id: string | null) =>
+  useQuery({ queryKey: ["incidents", "detail", id], queryFn: () => api<IncidentDetail>(`/incidents/${id}`), enabled: !!id });
+
+export function useDecideIncident(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { decision: IncidentStatus; comment?: string }) =>
+      api<IncidentDetail>(`/incidents/${id}/decisions`, { method: "POST", body }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["incidents"] });
+      qc.invalidateQueries({ queryKey: ["attempts"] });
+    },
+  });
+}

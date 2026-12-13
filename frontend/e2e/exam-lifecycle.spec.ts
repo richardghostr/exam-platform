@@ -1,25 +1,11 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { expectNoErrors, login, trackConsoleErrors } from "./helpers";
+import { expect, test } from "@playwright/test";
+import { expectNoErrors, localInput, login, session } from "./helpers";
 
 /**
  * Parcours métier complet dans le navigateur, avec les trois rôles :
  * l'administration crée une classe → l'enseignant rédige, compose et publie → l'étudiant compose et remet →
  * l'enseignant corrige, ferme et publie → l'étudiant consulte sa note.
  */
-
-async function session(browser: Browser, email: string): Promise<{ page: Page; errors: string[] }> {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  page.on("dialog", (d) => d.accept()); // confirmations (commencer, remettre, fermer)
-  const errors = trackConsoleErrors(page);
-  await login(page, email);
-  return { page, errors };
-}
-
-function localInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 test("de la création de la classe à la consultation de la note", async ({ browser }) => {
   test.setTimeout(120_000);

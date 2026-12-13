@@ -82,6 +82,8 @@ organizations ─┬─< memberships >── users ──< sessions
 
 ### Surveillance
 
+> Implémentation : `incident_events` est remplacée par `proctoring_events.incident_id`, `proctoring_consents` par `attempts.proctoring_consent_at`, et la source `device` (capteur indisponible) a été ajoutée. Voir [08 — Surveillance](08-surveillance.md#6-écarts-avec-la-cible-et-travail-reporté).
+
 | Table | Colonnes principales | Contraintes |
 |---|---|---|
 | `proctoring_events` | id, organization_id, attempt_id, type, source (`camera`, `audio`, `browser`, `network`, `server`), started_at, ended_at, confidence numeric(4,3), metrics jsonb, snapshot_path?, received_at | index (attempt_id, started_at) ; immuable |

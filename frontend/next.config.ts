@@ -6,7 +6,8 @@ const isDev = process.env.NODE_ENV !== "production";
 // CSP : aucune ressource tierce. 'unsafe-eval' uniquement en développement (rechargement à chaud).
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  // 'wasm-unsafe-eval' : moteur WebAssembly de détection de visage (servi par ce site, voir public/proctoring).
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
@@ -42,9 +43,13 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: csp },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          // Caméra et micro seront autorisés uniquement sur les pages de passage d'examen surveillé.
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
+      },
+      {
+        // Caméra et micro : uniquement sur la page de passage d'un examen (dernière règle applicable = retenue).
+        source: "/student/attempts/:id",
+        headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=()" }],
       },
     ];
   },

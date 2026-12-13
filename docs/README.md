@@ -9,6 +9,7 @@
 | [05 — Migration](05-migration.md) | Mapping de l'ancienne base, contrôles, retour arrière |
 | [06 — Plan de reconstruction](06-plan-reconstruction.md) | Jalons priorisés et stratégie de tests |
 | [07 — Application v1](07-application-v1.md) | Ce qui a été corrigé dans l'application PHP d'origine, et comment elle s'articule avec la v2 |
+| [08 — Surveillance](08-surveillance.md) | Surveillance implémentée : consentement, signaux, incidents, revue humaine, conservation, écarts et limites |
 
 ## Journal d'avancement
 
@@ -21,3 +22,4 @@
 | 13/12/2026 | 3 bis — Application v1 | Code PHP regroupé dans `legacy/`, exécutable dans Docker (PHP 8.3, MySQL 8.4). Failles critiques corrigées (inscription admin, injections SQL, IDOR, CSRF, contrôle d'accès, envois de fichiers), chaîne de correction manuelle reconstruite, fausses statistiques retirées, surveillance alignée sur les principes de la v2. **Test de fumée : 45 vérifications réussies.** |
 | 13/12/2026 | 4 à 7 — Classes, questions, examens, passage, correction | Classes et matières ; banque de questions (6 types) ; examens (brouillon, contenu, attribution, publication d'un instantané figé, fermeture, archivage) ; passage chronométré par le serveur avec sauvegarde automatique, reprise et remise d'office à l'échéance ; correction automatique et manuelle historisée ; publication des résultats selon la politique de l'examen ; notifications. **38 tests API, 16 tests E2E (dont le parcours complet sur ordinateur et mobile).** |
 | 13/12/2026 | 11 — Migration v1 → v2 | `python -m app.cli migrate-legacy` : lecture seule de MySQL, une transaction, rejouable (`legacy_id_map`), rapport d'écarts. Exécutée sur la base de développement : 23 comptes, 8 examens, 13 questions, 5 copies et 5 réponses repris, 21 écarts expliqués, notes identiques à la v1. Correctif v1 associé : horloges PHP et MySQL alignées. |
+| 13/12/2026 | 8 — Surveillance | Consentement explicite obligatoire, politique figée dès le premier départ ; analyse dans le navigateur (navigateur, plein écran, caméra MediaPipe, micro), aucune image ni aucun son transmis ; signaux idempotents regroupés en incidents ; revue humaine motivée et auditée ; purge planifiée. Défauts corrigés au passage : `Permissions-Policy` bloquait caméra et micro ; télémétrie de MediaPipe bloquée par la CSP. Reportés : supervision en direct, captures, détection d'objets ([08](08-surveillance.md)). **43 tests API, 20 tests E2E.** |

@@ -8,6 +8,20 @@ from pydantic import BaseModel, ConfigDict, Field
 # ---------------------------------------------------------------- étudiant : liste et passage
 
 
+class ProctoringInfo(BaseModel):
+    """Ce que l'étudiant doit savoir de la surveillance avant de commencer."""
+
+    enabled: bool = False
+    camera: bool = False
+    microphone: bool = False
+    browser: bool = False
+    fullscreen_required: bool = False
+
+
+class StartIn(BaseModel):
+    proctoring_consent: bool = False
+
+
 class StudentExamOut(BaseModel):
     id: uuid.UUID
     title: str
@@ -21,6 +35,7 @@ class StudentExamOut(BaseModel):
     attempts_used: int
     in_progress_attempt_id: uuid.UUID | None
     can_start: bool
+    proctoring: ProctoringInfo
     results: list[AttemptBrief]
 
 
@@ -68,6 +83,8 @@ class AttemptView(BaseModel):
     sections: list[SectionView]
     answered: int
     total: int
+    proctoring: ProctoringInfo
+    proctoring_consent_at: datetime | None
 
 
 class AnswerIn(BaseModel):
@@ -105,6 +122,7 @@ class AttemptRow(BaseModel):
     score_points: float | None
     max_points: float
     pending_reviews: int
+    open_incidents: int = 0
 
 
 class GradeEntry(BaseModel):
