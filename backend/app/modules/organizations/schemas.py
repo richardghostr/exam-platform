@@ -1,6 +1,6 @@
 import re
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -70,7 +70,15 @@ class Page[T](BaseModel):
     page_size: int
 
 
+class DayActivity(BaseModel):
+    day: date  # jour en temps universel (UTC)
+    started: int
+    submitted: int
+
+
 class OrgStats(BaseModel):
     members: dict[str, int]
     active_members_30d: int
     new_members_30d: int
+    activity: list[DayActivity]  # 30 derniers jours, jours sans activité compris
+    open_incidents: int  # incidents de surveillance ouverts ou en cours d'examen

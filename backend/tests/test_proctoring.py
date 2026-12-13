@@ -115,6 +115,10 @@ async def test_consent_events_incidents_and_review(make_client):
     assert tab["status"] == "open" and tab["total_seconds"] == 9 and tab["student_name"]
     rows = (await prof.get(f"{API}/exams/{exam_id}/attempts")).json()
     assert next(a for a in rows if a["id"] == attempt_id)["open_incidents"] == 2
+    summary = next(x for x in (await prof.get(f"{API}/exams")).json() if x["id"] == exam_id)
+    assert summary["open_incidents"] == 2
+    stats = (await prof.get(f"{API}/org/stats")).json()
+    assert stats["open_incidents"] == 2 and stats["activity"][-1]["started"] == 1
 
     detail = (await prof.get(f"{API}/incidents/{tab['id']}")).json()
     assert len(detail["events"]) == 2

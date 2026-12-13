@@ -36,6 +36,10 @@ async def test_stats_are_computed_from_real_data(client):
     assert body["members"] == {"org_admin": 1, "teacher": 1, "student": 3}
     assert body["new_members_30d"] == 5
     assert body["active_members_30d"] == 1  # seul l'admin s'est connecté
+    # Activité : 30 jours consécutifs, jours vides compris ; rien d'inventé.
+    assert len(body["activity"]) == 30 and body["activity"][-1]["day"] > body["activity"][0]["day"]
+    assert all(d["started"] == d["submitted"] == 0 for d in body["activity"])
+    assert body["open_incidents"] == 0
 
 
 async def test_tenant_isolation_between_organizations(make_client):

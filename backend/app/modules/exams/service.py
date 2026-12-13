@@ -166,6 +166,18 @@ async def summaries(db: AsyncSession, exams: list[Exam]) -> list[ExamSummary]:
         u.id: u.full_name
         for u in (await db.scalars(select(User).where(User.id.in_({e.owner_id for e in exams})))).all()
     }
+    from app.modules.proctoring.models import Incident  # import local : proctoring dépend d'exams
+
+    incidents = dict(
+        (
+            await db.execute(
+                select(Attempt.exam_id, func.count())
+                .join(Incident, Incident.attempt_id == Attempt.id)
+                .where(Attempt.exam_id.in_(ids), Incident.status.in_(("open", "under_review")))
+                .group_by(Attempt.exam_id)
+            )
+        ).all()
+    )
     now = utcnow()
     out = []
     for e in exams:
@@ -188,6 +200,7 @@ async def summaries(db: AsyncSession, exams: list[Exam]) -> list[ExamSummary]:
                 pending_reviews=s["pending"],
                 results_published=e.results_published_at is not None,
                 owner_name=owners.get(e.owner_id, ""),
+                open_incidents=incidents.get(e.id, 0),
             )
         )
     return out

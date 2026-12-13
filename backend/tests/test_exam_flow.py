@@ -98,6 +98,7 @@ async def test_full_exam_lifecycle(make_client):
     await login(e1, "e1@a.fr")
     listing = (await e1.get(f"{API}/student/exams")).json()
     assert len(listing) == 1 and listing[0]["can_start"] and listing[0]["question_count"] == 6
+    assert listing[0]["teacher_name"]  # l'étudiant sait qui a donné l'examen
     r = await e1.post(f"{API}/student/exams/{exam_id}/attempts")
     assert r.status_code == 201, r.text
     view = r.json()

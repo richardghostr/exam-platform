@@ -165,6 +165,10 @@ async def list_student_exams(db: AsyncSession, ctx: Context) -> list[StudentExam
             )
         ).all()
     }
+    teachers = {
+        u.id: u.full_name
+        for u in (await db.scalars(select(User).where(User.id.in_({e.owner_id for e in exam_rows})))).all()
+    }
     versions = {}
     for e in exam_rows:
         v = await exams.latest_version(db, e.id)
@@ -193,6 +197,7 @@ async def list_student_exams(db: AsyncSession, ctx: Context) -> list[StudentExam
                 id=e.id,
                 title=e.title,
                 subject_name=subjects.get(e.subject_id),
+                teacher_name=teachers.get(e.owner_id, ""),
                 phase="closed" if phase in ("closed", "archived") else phase,
                 opens_at=e.opens_at,
                 closes_at=e.closes_at,

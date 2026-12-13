@@ -94,7 +94,7 @@ function Histogram({ bins, threshold }: { bins: number[]; threshold: number }) {
             return (
               <div key={i} role="listitem" tabIndex={0} aria-label={label} className="group relative flex h-full flex-1 flex-col items-center justify-end outline-none">
                 {n > 0 && <span className="figure mb-1 text-sm text-ink-deep">{n}</span>}
-                <div className="w-full rounded-t-[4px] bg-[#3355c2] group-hover:bg-ink-deep group-focus-visible:bg-ink-deep" style={{ height: `${(100 * n) / top}%`, minHeight: n ? 2 : 0 }} />
+                <div className="w-full rounded-t-[4px] bg-ink/75 group-hover:bg-ink-deep group-focus-visible:bg-ink-deep" style={{ height: `${(100 * n) / top}%`, minHeight: n ? 2 : 0 }} />
                 <span role="tooltip" className="pointer-events-none absolute bottom-full z-10 mb-1 hidden whitespace-nowrap rounded-control bg-ink-deep px-2 py-1 text-xs text-white group-hover:block group-focus-visible:block">
                   {label}
                 </span>

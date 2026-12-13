@@ -1,11 +1,12 @@
 "use client";
 
 import clsx from "clsx";
-import { Camera, Flag, LogOut, Maximize, Mic, ShieldCheck } from "lucide-react";
+import { Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, CloudOff, Flag, LogOut, Maximize, Mic, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell, useFocusMode } from "@/components/app-shell";
 import { WithRouteId } from "@/components/route-id";
-import { Button, ButtonLink, Field, Loading, Notice } from "@/components/ui";
+import { Logomark } from "@/components/brand";
+import { Button, ButtonLink, Dialog, Field, Loading, Notice } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { TYPE_LABELS, points, type AttemptView, type ItemView, type Response } from "@/lib/exams";
 import { enterFullscreen, useFullscreen, useLockdown } from "@/lib/lockdown";
@@ -109,7 +110,9 @@ function TakeExam({ id }: { id: string }) {
   const blocked = useLockdown({ block_clipboard: Boolean(rules?.block_clipboard), block_context_menu: Boolean(rules?.block_context_menu) }, open);
   const fullscreen = useFullscreen();
   const [exiting, setExiting] = useState(false);
-  useFocusMode(secure && open);
+  const [confirming, setConfirming] = useState(false);
+  // Salle d'examen : aucune navigation de l'application tant que la copie est ouverte.
+  useFocusMode(open);
 
   const send = useCallback(
     (qid: string) => {
@@ -198,139 +201,183 @@ function TakeExam({ id }: { id: string }) {
     return () => window.removeEventListener("online", retry);
   }, [send]);
 
-  if (loadError) return <Notice tone="error">{loadError}</Notice>;
-  if (!view) return <Loading label="Ouverture de votre copie…" />;
-  if (view.status !== "in_progress") {
-    return (
-      <div className="flex max-w-xl flex-col gap-4">
-        <h1>{view.title}</h1>
-        <Notice tone="success">
-          {submittedBy === "timeout" || view.submit_reason === "timeout"
-            ? "Le temps est écoulé : votre copie a été remise automatiquement."
-            : view.submit_reason === "exit_code"
-              ? "Vous avez quitté l'examen avec l'autorisation de votre enseignant : votre copie est remise et ne peut plus être reprise."
-              : view.submit_reason === "exit_limit"
-                ? "Vous êtes sorti(e) de l'examen plus de fois que le règlement ne le permet : votre copie a été remise d'office, avec les réponses enregistrées."
-                : "Votre copie a été remise."}{" "}
-          Vous serez notifié(e) quand les résultats seront publiés.
-        </Notice>
-        <div><ButtonLink href="/student">Retour à mes examens</ButtonLink></div>
-      </div>
-    );
-  }
+  if (loadError) return <div className="mx-auto max-w-xl p-6"><Notice tone="error" title="Impossible d'ouvrir cette copie.">{loadError}</Notice></div>;
+  if (!view) return <div className="grid min-h-[60dvh] place-items-center"><Loading label="Ouverture de votre copie…" /></div>;
+  if (view.status !== "in_progress") return <Submitted view={view} timeout={submittedBy === "timeout"} />;
 
   const item = items[index];
   const entry = entries[item.question_id];
   const answered = items.filter((it) => isAnswered(it, entries[it.question_id]?.response ?? {})).length;
+  const flagged = items.filter((it) => entries[it.question_id]?.flagged).length;
   const failed = Object.values(entries).some((e) => e.state === "error");
   const saving = Object.values(entries).some((e) => e.state === "pending");
-  const urgent = remaining < 300;
+  const total = (new Date(view.deadline_at).getTime() - new Date(view.started_at).getTime()) / 1000;
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="sticky top-0 z-10 -mx-5 flex flex-wrap items-center justify-between gap-3 border-b border-seyes bg-paper/95 px-5 py-3 backdrop-blur sm:-mx-10 sm:px-10">
-        <div className="min-w-0">
-          <h1 className="truncate text-xl">{view.title}</h1>
-          <p className="text-sm text-graphite" aria-live="polite">
-            {answered}/{items.length} réponses · {failed ? <span className="text-margin">échec d&apos;enregistrement, nouvelle tentative au retour du réseau</span> : saving ? "enregistrement…" : "tout est enregistré"}
-          </p>
-        </div>
-        <p className={clsx("figure text-2xl", urgent ? "text-margin" : "text-ink")} role="timer" aria-label={`Temps restant : ${formatClock(remaining)}`}>
-          {formatClock(remaining)}
-        </p>
-      </header>
+    <div className="min-h-dvh bg-paper-deep">
+      <ExamBar title={view.title} remaining={remaining} total={total} answered={answered} count={items.length} failed={failed} saving={saving} />
 
-      {closedReason && <Notice tone="error">{closedReason}</Notice>}
-      {blocked && (
-        <div role="status" className="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-control bg-ink-deep px-4 py-2 text-sm text-white shadow-lg">{blocked}</div>
-      )}
-      {rules?.max_exits != null && watch?.exits != null && watch.exits > 0 && (
-        <Notice tone="error">
-          Sortie de l&apos;examen détectée ({watch.exits} sur {rules.max_exits} tolérée{rules.max_exits > 1 ? "s" : ""}).{" "}
-          {rules.exits_action === "submit"
-            ? "Au-delà, votre copie sera remise d'office, avec les réponses déjà enregistrées."
-            : "Votre enseignant en est informé ; ce n'est pas une accusation."}
-        </Notice>
-      )}
-      {supervised && watch && <WatchPanel status={watch} session={session} camera={view.proctoring.camera} microphone={view.proctoring.microphone} />}
-      {index === 0 && view.instructions && <Notice>{view.instructions}</Notice>}
+      <div className="mx-auto flex max-w-6xl flex-col gap-4 px-3 py-4 sm:px-6 lg:py-6">
+        {closedReason && <Notice tone="error">{closedReason}</Notice>}
+        {blocked && (
+          <div role="status" className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 animate-rise rounded-control bg-night px-4 py-2 text-sm text-white shadow-float">{blocked}</div>
+        )}
+        {rules?.max_exits != null && watch?.exits != null && watch.exits > 0 && (
+          <Notice tone={rules.exits_action === "submit" ? "error" : "warning"}>
+            Sortie de l&apos;examen détectée ({watch.exits} sur {rules.max_exits} tolérée{rules.max_exits > 1 ? "s" : ""}).{" "}
+            {rules.exits_action === "submit"
+              ? "Au-delà, votre copie sera remise d'office, avec les réponses déjà enregistrées."
+              : "Votre enseignant en est informé ; ce n'est pas une accusation."}
+          </Notice>
+        )}
+        {supervised && watch && <WatchPanel status={watch} session={session} camera={view.proctoring.camera} microphone={view.proctoring.microphone} />}
 
-      <div className="grid gap-8 lg:grid-cols-[1fr_14rem]">
-        <article aria-labelledby="enonce" className={clsx("paper-seyes relative rounded-sheet border border-seyes p-1", rules?.block_clipboard && "select-none [&_input]:select-text [&_textarea]:select-text")}>
-          {view.proctoring.fullscreen_required && !fullscreen && (
-            <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-4 rounded-sheet bg-paper p-6 text-center">
-              <Maximize className="size-8 text-ink" aria-hidden />
-              <p className="max-w-sm">
-                Cet examen se passe en plein écran. Les questions s&apos;affichent dès que vous y êtes
-                {supervised && view.proctoring.browser ? " ; chaque sortie est signalée à votre enseignant" : ""}. Vos réponses et le chronomètre continuent.
-              </p>
-              <Button onClick={() => void enterFullscreen()}>Passer en plein écran</Button>
-            </div>
-          )}
-          <div className="rounded-sheet bg-paper/95 p-6">
-            {item.section && <p className="mb-1 text-sm text-graphite">{item.section}</p>}
-            <p className="mb-3 text-sm text-graphite">
-              Question {index + 1} sur {items.length} · {TYPE_LABELS[item.type]} · {points(item.points)} pt
-            </p>
-            <h2 id="enonce" className="mb-5 font-sans text-lg font-normal whitespace-pre-wrap text-ink-deep">{item.stem}</h2>
-            <AnswerInput item={item} response={entry.response} disabled={!open} onChange={(response) => change(item.question_id, { response })} />
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-seyes-soft pt-4">
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={entry.flagged} disabled={!open} onChange={(e) => change(item.question_id, { flagged: e.target.checked })} className="accent-margin" />
-                Marquer pour y revenir
-              </label>
-              <div className="flex gap-2">
-                <Button variant="secondary" disabled={index === 0} onClick={() => setIndex(index - 1)}>Précédente</Button>
-                {index < items.length - 1 ? <Button onClick={() => setIndex(index + 1)}>Suivante</Button> : null}
+        <div className="grid items-start gap-4 lg:grid-cols-[1fr_17rem] lg:gap-6">
+          <article
+            aria-labelledby="enonce"
+            className={clsx(
+              "relative overflow-hidden rounded-sheet border border-seyes bg-white shadow-[0_1px_2px_rgb(16_25_54/0.05)]",
+              rules?.block_clipboard && "select-none [&_input]:select-text [&_textarea]:select-text",
+            )}
+          >
+            {view.proctoring.fullscreen_required && !fullscreen && (
+              <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-4 bg-white p-6 text-center">
+                <Maximize className="size-8 text-ink" aria-hidden />
+                <p className="max-w-sm">
+                  Cet examen se passe en plein écran. Les questions s&apos;affichent dès que vous y êtes
+                  {supervised && view.proctoring.browser ? " ; chaque sortie est signalée à votre enseignant" : ""}. Vos réponses et le chronomètre continuent.
+                </p>
+                <Button onClick={() => void enterFullscreen()}>Passer en plein écran</Button>
+              </div>
+            )}
+            {/* La marge rouge de la copie : le signe distinctif de la feuille d'examen. */}
+            <div className="border-l-2 border-margin/70 sm:ml-10">
+              <div className="px-5 pt-5 pb-6 sm:px-8 sm:pt-7">
+                {index === 0 && view.instructions && (
+                  <div className="mb-6 rounded-sheet bg-paper-deep px-4 py-3 text-[0.9375rem] whitespace-pre-wrap text-ink-deep">
+                    <p className="mb-1 font-semibold">Consignes</p>
+                    {view.instructions}
+                  </div>
+                )}
+                <p className="text-sm text-graphite">
+                  {item.section && <span className="font-semibold text-ink-deep">{item.section} · </span>}
+                  Question <span className="figure">{index + 1}</span> sur <span className="figure">{items.length}</span> · {TYPE_LABELS[item.type]} ·{" "}
+                  <span className="figure">{points(item.points)}</span> pt{item.points > 1 ? "s" : ""}
+                </p>
+                <h2 id="enonce" className="mt-3 mb-6 font-sans text-[1.1875rem] leading-relaxed font-normal whitespace-pre-wrap text-ink-deep">{item.stem}</h2>
+                <AnswerInput item={item} response={entry.response} disabled={!open} onChange={(response) => change(item.question_id, { response })} />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-seyes-soft bg-paper px-5 py-3 sm:px-8">
+                <label className={clsx("inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-control px-2 text-sm", entry.flagged ? "font-semibold text-margin" : "text-ink-deep")}>
+                  <input type="checkbox" checked={entry.flagged} disabled={!open} onChange={(e) => change(item.question_id, { flagged: e.target.checked })} className="size-4 accent-margin" />
+                  <Flag className="size-4" aria-hidden />
+                  Marquer pour y revenir
+                </label>
+                <div className="flex gap-2">
+                  <Button variant="secondary" disabled={index === 0} onClick={() => setIndex(index - 1)}>
+                    <ChevronLeft className="size-4" aria-hidden /> Précédente
+                  </Button>
+                  {index < items.length - 1 ? (
+                    <Button onClick={() => setIndex(index + 1)}>
+                      Suivante <ChevronRight className="size-4" aria-hidden />
+                    </Button>
+                  ) : (
+                    <Button onClick={() => setConfirming(true)} disabled={!open}>Terminer</Button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        </article>
+          </article>
 
-        <aside aria-label="Navigation dans la copie" className="flex flex-col gap-4">
-          <ol className="grid grid-cols-6 gap-1.5 lg:grid-cols-5">
-            {items.map((it, i) => {
-              const e = entries[it.question_id];
-              const done = isAnswered(it, e?.response ?? {});
-              return (
-                <li key={it.question_id}>
-                  <button
-                    type="button"
-                    onClick={() => setIndex(i)}
-                    aria-current={i === index || undefined}
-                    aria-label={`Question ${i + 1}${done ? ", répondue" : ""}${e?.flagged ? ", marquée" : ""}`}
-                    className={clsx(
-                      "figure relative grid size-10 place-items-center rounded-control border text-sm",
-                      i === index ? "border-ink ring-2 ring-ink" : "border-seyes",
-                      done ? "bg-ink text-white" : "bg-white text-ink-deep",
-                    )}
-                  >
-                    {i + 1}
-                    {e?.flagged && <Flag className="absolute -top-1.5 -right-1.5 size-3.5 fill-margin text-margin" aria-hidden />}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-          <Button
-            onClick={() => {
-              const missing = items.length - answered;
-              const msg = missing ? `${missing} question(s) sans réponse. Remettre quand même votre copie ? Vous ne pourrez plus la modifier.` : "Remettre votre copie ? Vous ne pourrez plus la modifier.";
-              if (window.confirm(msg)) submit(false);
-            }}
-            pending={submitting}
-            disabled={!open}
-          >
-            Remettre ma copie
-          </Button>
-          <p className="text-sm text-graphite">Vos réponses sont enregistrées au fil de l&apos;eau. En cas de coupure, revenez sur cette page : vous reprendrez où vous en étiez.</p>
-          {view.proctoring.exit_code_required && (
-            <Button variant="danger" onClick={() => setExiting(true)} disabled={!open}>
-              <LogOut className="size-4" /> Quitter l&apos;examen
+          <aside aria-label="Navigation dans la copie" className="flex flex-col gap-4 lg:sticky lg:top-24">
+            <section className="rounded-sheet border border-seyes bg-white p-4">
+              <h2 className="font-sans text-[0.9375rem] font-bold">Vos réponses</h2>
+              <p className="mt-0.5 text-sm text-graphite">
+                <span className="figure text-ink-deep">{answered}</span> répondue{answered > 1 ? "s" : ""} · <span className="figure text-ink-deep">{items.length - answered}</span> sans réponse
+                {flagged > 0 && <> · <span className="figure text-margin">{flagged}</span> à revoir</>}
+              </p>
+              <ol className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1.5">
+                {items.map((it, i) => {
+                  const e = entries[it.question_id];
+                  const done = isAnswered(it, e?.response ?? {});
+                  return (
+                    <li key={it.question_id}>
+                      <button
+                        type="button"
+                        onClick={() => setIndex(i)}
+                        aria-current={i === index || undefined}
+                        aria-label={`Question ${i + 1}${done ? ", répondue" : ", sans réponse"}${e?.flagged ? ", marquée pour y revenir" : ""}`}
+                        className={clsx(
+                          "figure relative grid h-10 w-full place-items-center rounded-control text-sm transition-colors",
+                          done ? "bg-ink text-white hover:bg-ink-hover" : "border border-dashed border-graphite-soft/60 bg-white text-ink-deep hover:border-ink",
+                          i === index && "ring-2 ring-ink ring-offset-2",
+                        )}
+                      >
+                        {i + 1}
+                        {e?.flagged && <Flag className="absolute -top-1.5 -right-1.5 size-3.5 fill-margin text-margin" aria-hidden />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+              <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-graphite" aria-hidden>
+                <li className="inline-flex items-center gap-1.5"><span className="size-3 rounded-sm bg-ink" /> répondue</li>
+                <li className="inline-flex items-center gap-1.5"><span className="size-3 rounded-sm border border-dashed border-graphite-soft" /> sans réponse</li>
+                <li className="inline-flex items-center gap-1.5"><Flag className="size-3 fill-margin text-margin" /> à revoir</li>
+              </ul>
+            </section>
+            <Button onClick={() => setConfirming(true)} pending={submitting} disabled={!open} className="w-full">
+              Remettre ma copie
             </Button>
-          )}
-        </aside>
+            <p className="px-1 text-sm text-graphite">Vos réponses sont enregistrées au fil de l&apos;eau. En cas de coupure, revenez sur cette page : vous reprendrez où vous en étiez.</p>
+            {view.proctoring.exit_code_required && (
+              <Button variant="danger" onClick={() => setExiting(true)} disabled={!open} className="w-full">
+                <LogOut className="size-4" /> Quitter l&apos;examen
+              </Button>
+            )}
+          </aside>
+        </div>
       </div>
+
+      <Dialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title="Remettre votre copie ?"
+        description="Une fois remise, votre copie ne peut plus être modifiée."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirming(false)}>Continuer à composer</Button>
+            <Button
+              pending={submitting}
+              onClick={() => {
+                setConfirming(false);
+                void submit(false);
+              }}
+            >
+              Remettre définitivement
+            </Button>
+          </>
+        }
+      >
+        <dl className="grid grid-cols-3 gap-3 text-center">
+          <div className="rounded-sheet bg-paper-deep p-3">
+            <dt className="text-sm text-graphite">Répondues</dt>
+            <dd className="figure text-2xl text-ink-deep">{answered}</dd>
+          </div>
+          <div className={clsx("rounded-sheet p-3", items.length - answered ? "bg-amber-soft" : "bg-paper-deep")}>
+            <dt className="text-sm text-graphite">Sans réponse</dt>
+            <dd className="figure text-2xl text-ink-deep">{items.length - answered}</dd>
+          </div>
+          <div className={clsx("rounded-sheet p-3", flagged ? "bg-margin-soft" : "bg-paper-deep")}>
+            <dt className="text-sm text-graphite">À revoir</dt>
+            <dd className="figure text-2xl text-ink-deep">{flagged}</dd>
+          </div>
+        </dl>
+        {(items.length - answered > 0 || flagged > 0) && (
+          <p className="mt-4 text-sm text-graphite">Il vous reste {formatClock(remaining)} : vous pouvez encore revenir sur ces questions.</p>
+        )}
+      </Dialog>
+
       {exiting && (
         <ExitDialog
           attemptId={id}
@@ -346,6 +393,72 @@ function TakeExam({ id }: { id: string }) {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** Barre de la salle d'examen : titre, état d'enregistrement, progression, temps restant. Rien d'autre. */
+function ExamBar({ title, remaining, total, answered, count, failed, saving }: { title: string; remaining: number; total: number; answered: number; count: number; failed: boolean; saving: boolean }) {
+  const urgent = remaining < 300;
+  const elapsed = total > 0 ? Math.min(100, Math.max(0, ((total - remaining) / total) * 100)) : 0;
+  return (
+    <header className="sticky top-0 z-30 border-b border-seyes bg-white">
+      <div className="mx-auto flex max-w-6xl items-center gap-3 px-3 py-2.5 sm:gap-5 sm:px-6">
+        <Logomark className="hidden size-7 sm:block" outlined />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate font-serif text-base sm:text-lg">{title}</h1>
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-graphite" aria-live="polite">
+            <span>{answered}/{count} réponses</span>
+            <span aria-hidden>·</span>
+            {failed ? (
+              <span className="inline-flex items-center gap-1 text-margin"><CloudOff className="size-3.5" aria-hidden /> échec d&apos;enregistrement, nouvelle tentative au retour du réseau</span>
+            ) : saving ? (
+              <span className="inline-flex items-center gap-1"><span className="size-3 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden /> enregistrement…</span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-valid"><Check className="size-3.5" aria-hidden /> tout est enregistré</span>
+            )}
+          </p>
+        </div>
+        <div
+          className={clsx("flex shrink-0 items-center gap-2 rounded-sheet px-3 py-1.5", urgent ? "bg-margin-soft text-margin" : "bg-paper-deep text-ink-deep")}
+          role="timer"
+          aria-label={`Temps restant : ${formatClock(remaining)}`}
+        >
+          <Clock className="size-4" aria-hidden />
+          <span className="figure text-lg sm:text-xl">{formatClock(remaining)}</span>
+        </div>
+      </div>
+      {/* Temps écoulé : une ligne fine, sans compte à rebours qui clignote. */}
+      <div className="h-0.5 bg-seyes-soft" aria-hidden>
+        <div className={clsx("h-full transition-[width] duration-1000", urgent ? "bg-margin" : "bg-ink/50")} style={{ width: `${elapsed}%` }} />
+      </div>
+    </header>
+  );
+}
+
+/** Copie remise : confirmation claire, sans rien révéler avant la publication des résultats. */
+function Submitted({ view, timeout }: { view: AttemptView; timeout: boolean }) {
+  const message =
+    timeout || view.submit_reason === "timeout"
+      ? "Le temps est écoulé : votre copie a été remise automatiquement."
+      : view.submit_reason === "exit_code"
+        ? "Vous avez quitté l'examen avec l'autorisation de votre enseignant : votre copie est remise et ne peut plus être reprise."
+        : view.submit_reason === "exit_limit"
+          ? "Vous êtes sorti(e) de l'examen plus de fois que le règlement ne le permet : votre copie a été remise d'office, avec les réponses enregistrées."
+          : "Votre copie a été remise.";
+  return (
+    <div className="mx-auto flex max-w-xl flex-col items-center gap-4 px-4 py-16 text-center">
+      <span className="grid size-14 place-items-center rounded-full bg-valid-soft text-valid">
+        <CheckCircle2 className="size-7" aria-hidden />
+      </span>
+      <h1>{view.title}</h1>
+      <div role="status" className="text-ink-deep">
+        <p>{message}</p>
+        <p className="mt-1 text-graphite">
+          {view.answered}/{view.total} réponses enregistrées. Vous serez notifié(e) quand les résultats seront publiés.
+        </p>
+      </div>
+      <ButtonLink href="/student">Retour à mes examens</ButtonLink>
     </div>
   );
 }

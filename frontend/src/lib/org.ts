@@ -8,6 +8,9 @@ export type OrgStats = {
   members: Record<Role, number>;
   active_members_30d: number;
   new_members_30d: number;
+  /** 30 derniers jours (UTC), jours sans activité compris. */
+  activity: { day: string; started: number; submitted: number }[];
+  open_incidents: number;
 };
 
 export type Member = {

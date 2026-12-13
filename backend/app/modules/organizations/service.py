@@ -14,7 +14,7 @@ from app.modules.audit.models import audit
 from app.modules.iam import service as iam
 from app.modules.iam.models import User
 from app.modules.organizations.models import Membership, Organization
-from app.modules.organizations.schemas import MemberIn, MemberOut, MemberPatch, OrgStats
+from app.modules.organizations.schemas import DayActivity, MemberIn, MemberOut, MemberPatch, OrgStats
 
 INVITATION_TTL = timedelta(days=7)
 ROLE_LABELS = {"org_admin": "administrateur", "teacher": "enseignant", "student": "étudiant"}
@@ -154,4 +154,39 @@ async def org_stats(db: AsyncSession, organization_id: uuid.UUID) -> OrgStats:
         members=await member_counts(db, organization_id),
         active_members_30d=await db.scalar(base.where(User.last_login_at >= since)) or 0,
         new_members_30d=await db.scalar(base.where(Membership.created_at >= since)) or 0,
+        activity=await _activity(db, organization_id, days=30),
+        open_incidents=await _open_incidents(db, organization_id),
     )
+
+
+async def _activity(db: AsyncSession, organization_id: uuid.UUID, *, days: int) -> list[DayActivity]:
+    """Copies commencées et remises par jour (UTC), sur `days` jours, jours vides compris."""
+    from app.modules.attempts.models import Attempt  # import local : attempts dépend d'organizations
+
+    today = utcnow().date()
+    first = today - timedelta(days=days - 1)
+
+    async def per_day(column) -> dict:
+        day = func.date(func.timezone("UTC", column))
+        rows = await db.execute(
+            select(day, func.count())
+            .where(Attempt.organization_id == organization_id, day >= first)
+            .group_by(day)
+        )
+        return dict(rows.all())
+
+    started, submitted = await per_day(Attempt.started_at), await per_day(Attempt.submitted_at)
+    return [
+        DayActivity(day=d, started=started.get(d, 0), submitted=submitted.get(d, 0))
+        for d in (first + timedelta(days=i) for i in range(days))
+    ]
+
+
+async def _open_incidents(db: AsyncSession, organization_id: uuid.UUID) -> int:
+    from app.modules.proctoring.models import Incident  # import local, même raison
+
+    return await db.scalar(
+        select(func.count()).select_from(Incident).where(
+            Incident.organization_id == organization_id, Incident.status.in_(("open", "under_review"))
+        )
+    ) or 0

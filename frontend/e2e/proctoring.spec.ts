@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { expectNoErrors, localInput, login, session, trackConsoleErrors } from "./helpers";
+import { expectNoErrors, localInput, login, session, trackConsoleErrors, openPreparation, submitCopy } from "./helpers";
 
 /**
  * Surveillance de bout en bout : l'enseignant active la surveillance → l'étudiant doit consentir avant de
@@ -66,17 +66,19 @@ test("un signal de surveillance est examiné puis écarté par l'enseignant", as
   // ---- étudiant : consentement explicite, puis un copier pendant l'épreuve
   const student = await session(browser, "etudiant.demo@example.com");
   const card = student.page.locator("li", { has: student.page.getByRole("heading", { name: examTitle }) });
-  await expect(card.getByText("Cet examen est surveillé.", { exact: false })).toBeVisible();
-  const start = card.getByRole("button", { name: "Commencer l'examen" });
+  await expect(card.getByText("Surveillé", { exact: true })).toBeVisible();
+  const prep = await openPreparation(student.page, examTitle);
+  await expect(prep.getByText("Cet examen est surveillé.", { exact: false })).toBeVisible();
+  const start = prep.getByRole("button", { name: "Commencer l'examen" });
   await expect(start).toBeDisabled();
-  await card.getByLabel("J'ai lu ces conditions et j'accepte la surveillance de cet examen.").check();
+  await prep.getByLabel("J'ai lu ces conditions et j'accepte la surveillance de cet examen.").check();
   await start.click();
   await expect(student.page).toHaveURL(/\/student\/attempts\//);
   await expect(student.page.getByRole("region", { name: "Surveillance de l'examen" })).toBeVisible();
   await student.page.getByText("42", { exact: true }).click();
   await student.page.evaluate(() => document.dispatchEvent(new ClipboardEvent("copy", { bubbles: true })));
   const sent = student.page.waitForResponse((r) => r.url().endsWith("/events") && r.request().method() === "POST");
-  await student.page.getByRole("button", { name: "Remettre ma copie" }).click();
+  await submitCopy(student.page);
   expect((await sent).status()).toBe(200);
   await expect(student.page.getByText("Votre copie a été remise.")).toBeVisible();
   await expectNoErrors(student.errors);
@@ -114,16 +116,16 @@ test.describe("caméra", () => {
     page.on("dialog", (d) => d.accept());
     const errors = trackConsoleErrors(page);
     await login(page, "etudiant.demo@example.com");
-    const card = page.locator("li", { has: page.getByRole("heading", { name: examTitle }) });
-    await expect(card.getByText("la caméra : présence d'un seul visage", { exact: false })).toBeVisible();
-    await card.getByLabel("J'ai lu ces conditions et j'accepte la surveillance de cet examen.").check();
-    await card.getByRole("button", { name: "Commencer l'examen" }).click();
+    const prep = await openPreparation(page, examTitle);
+    await expect(prep.getByText("la caméra : présence d'un seul visage", { exact: false })).toBeVisible();
+    await prep.getByLabel("J'ai lu ces conditions et j'accepte la surveillance de cet examen.").check();
+    await prep.getByRole("button", { name: "Commencer l'examen" }).click();
     const panel = page.getByRole("region", { name: "Surveillance de l'examen" });
     await expect(panel.getByText("Caméra : actif")).toBeVisible({ timeout: 30_000 });
     await expect(panel.getByText("Micro : actif")).toBeVisible();
     // Au moins 5 s sans visage avant que le signal ne soit émis ; il part à la remise.
     await page.waitForTimeout(7_000);
-    await page.getByRole("button", { name: "Remettre ma copie" }).click();
+    await submitCopy(page);
     await expect(page.getByText("Votre copie a été remise.")).toBeVisible();
     // MediaPipe tente d'envoyer des statistiques d'usage à Google : la CSP (connect-src 'self') doit l'empêcher.
     const telemetry = errors.filter((e) => e.includes("odml.pa.googleapis.com"));

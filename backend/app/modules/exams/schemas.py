@@ -123,6 +123,7 @@ class ExamSummary(BaseModel):
     pending_reviews: int
     results_published: bool
     owner_name: str
+    open_incidents: int = 0  # signaux de surveillance regroupés, ouverts ou en cours d'examen
 
 
 class ExamDetail(ExamSummary):

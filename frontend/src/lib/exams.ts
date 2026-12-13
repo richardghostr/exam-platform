@@ -110,6 +110,7 @@ export type ExamSummary = {
   pending_reviews: number;
   results_published: boolean;
   owner_name: string;
+  open_incidents: number;
 };
 
 export type ExamItem = { question_id: string; type: QuestionType; type_label: string; stem: string; points: number; mcq_mode: "all_or_nothing" | "partial" };
@@ -289,6 +290,7 @@ export type StudentExam = {
   id: string;
   title: string;
   subject_name: string | null;
+  teacher_name: string;
   phase: "scheduled" | "open" | "closed";
   opens_at: string;
   closes_at: string;

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoErrors, localInput, session } from "./helpers";
+import { expectNoErrors, localInput, session, openPreparation } from "./helpers";
 
 /**
  * Mode examen sécurisé de bout en bout : règlement et plein écran avant de commencer, restrictions
@@ -91,11 +91,12 @@ test("mode sécurisé : restrictions, plein écran, sortie par code et clôture 
   const student = await session(browser, "etudiant.demo@example.com");
   const page = student.page;
   const card = page.locator("li", { has: page.getByRole("heading", { name: examTitle }) });
-  await expect(card.getByText("Règlement de l'examen")).toBeVisible();
-  await expect(card.getByText(/Copier, couper, coller, imprimer/)).toBeVisible();
-  await expect(card.getByRole("button", { name: "Commencer l'examen" })).toBeDisabled();
-  await card.getByLabel(/J'ai lu ces conditions/).check();
-  await card.getByRole("button", { name: "Commencer l'examen" }).click();
+  const prep = await openPreparation(page, examTitle);
+  await expect(prep.getByText("Règlement de l'examen")).toBeVisible();
+  await expect(prep.getByText(/Copier, couper, coller, imprimer/)).toBeVisible();
+  await expect(prep.getByRole("button", { name: "Commencer l'examen" })).toBeDisabled();
+  await prep.getByLabel(/J'ai lu ces conditions/).check();
+  await prep.getByRole("button", { name: "Commencer l'examen" }).click();
   await expect(page).toHaveURL(/\/student\/attempts\//);
   const attemptUrl = page.url();
   await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);

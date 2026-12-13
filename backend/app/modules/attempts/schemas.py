@@ -32,6 +32,7 @@ class StudentExamOut(BaseModel):
     id: uuid.UUID
     title: str
     subject_name: str | None
+    teacher_name: str
     phase: Literal["scheduled", "open", "closed"]
     opens_at: datetime
     closes_at: datetime

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectNoErrors, localInput, login, session } from "./helpers";
+import { expectNoErrors, localInput, login, session, openPreparation, submitCopy } from "./helpers";
 
 /**
  * Parcours métier complet dans le navigateur, avec les trois rôles :
@@ -71,7 +71,9 @@ test("de la création de la classe à la consultation de la note", async ({ brow
   // ---- étudiant : compose et remet
   const student = await session(browser, "etudiant.demo@example.com");
   const card = student.page.locator("li", { has: student.page.getByRole("heading", { name: examTitle }) });
-  await card.getByRole("button", { name: "Commencer l'examen" }).click();
+  const prep = await openPreparation(student.page, examTitle);
+  await expect(prep.getByText("ne s'arrête pas si vous quittez la page", { exact: false })).toBeVisible();
+  await prep.getByRole("button", { name: "Commencer l'examen" }).click();
   await expect(student.page).toHaveURL(/\/student\/attempts\//);
   await expect(student.page.getByRole("timer")).toBeVisible();
   const saved = () =>
@@ -83,7 +85,7 @@ test("de la création de la classe à la consultation de la note", async ({ brow
   // Reprise : recharger la page ne perd rien.
   await student.page.reload();
   await expect(student.page.getByText("2/2 réponses")).toBeVisible();
-  await student.page.getByRole("button", { name: "Remettre ma copie" }).click();
+  await submitCopy(student.page);
   await expect(student.page.getByText("Votre copie a été remise.")).toBeVisible();
 
   // ---- enseignant : correction de la rédaction, fermeture, publication
@@ -100,6 +102,7 @@ test("de la création de la classe à la consultation de la note", async ({ brow
 
   await prof.page.goto(examUrl);
   await prof.page.getByRole("button", { name: "Fermer l'examen" }).click();
+  await prof.page.getByRole("dialog", { name: "Fermer l'examen maintenant ?" }).getByRole("button", { name: "Fermer l'examen" }).click();
   await expect(prof.page.getByText("Examen fermé")).toBeVisible();
   await prof.page.getByRole("button", { name: "Publier les résultats" }).click();
   await expect(prof.page.getByText("Résultats publiés : chaque étudiant a été notifié.")).toBeVisible();

@@ -55,6 +55,21 @@ export async function session(browser: Browser, email: string): Promise<{ page: 
   return { page, errors };
 }
 
+/** Ouvre la préparation d'un examen depuis sa carte (espace étudiant) et renvoie la fenêtre. */
+export async function openPreparation(page: Page, examTitle: string) {
+  const card = page.locator("li", { has: page.getByRole("heading", { name: examTitle }) });
+  await card.getByRole("button", { name: /^(Commencer l'examen|Nouvelle tentative)$/ }).click();
+  const dialog = page.getByRole("dialog", { name: examTitle });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Remet la copie en cours : bouton, puis confirmation (récapitulatif des réponses). */
+export async function submitCopy(page: Page) {
+  await page.getByRole("button", { name: "Remettre ma copie" }).click();
+  await page.getByRole("dialog", { name: "Remettre votre copie ?" }).getByRole("button", { name: "Remettre définitivement" }).click();
+}
+
 /** Valeur d'un champ datetime-local (heure locale). */
 export function localInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
