@@ -38,3 +38,9 @@ Thumbs.db
 # Migration
 migration/report.json
 backups/
+
+# Ancienne application (v1)
+legacy/vendor/
+legacy/uploads/*
+!legacy/uploads/.gitkeep
+legacy/student/incident_log.txt

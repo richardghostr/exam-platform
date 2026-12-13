@@ -4,8 +4,8 @@ Plateforme d'examens en ligne : préparation des sujets, passage chronométré, 
 et résultats, pour trois profils (administration, enseignants, étudiants).
 
 > **Refonte en cours (v2).** La nouvelle application se trouve dans `backend/` (FastAPI) et
-> `frontend/` (Next.js). L'ancienne application PHP est conservée à la racine jusqu'à la migration
-> des données, puis sera déplacée dans `legacy/`.
+> `frontend/` (Next.js). L'application PHP d'origine (v1) est dans `legacy/` : sécurisée, réparée et
+> exécutable dans Docker pendant la transition ; ses données seront migrées vers la v2.
 > Audit, choix techniques, architecture et plan : voir [docs/](docs/README.md).
 
 ## Démarrer en local
@@ -32,6 +32,16 @@ Comptes de démonstration (mot de passe `Demo-ExamSafe-2026`) :
 - `etudiant.demo@example.com` : étudiant
 
 En cas de conflit de port, définir `EXAMSAFE_WEB_PORT`, `EXAMSAFE_API_PORT` ou `EXAMSAFE_DB_PORT` dans `.env`.
+
+### Ancienne application (v1, PHP)
+
+```bash
+docker compose --profile legacy up -d --build   # PHP 8.3 + MySQL 8.4 (dump d'origine + tables manquantes)
+bash infra/legacy/smoke-test.sh                  # 45 vérifications de sécurité et du parcours d'examen
+```
+
+Elle est servie sur http://localhost:8080 ; ses e-mails arrivent aussi dans Mailpit. Les comptes du dump
+d'origine gardent leur mot de passe. Détails des corrections : [docs/07-application-v1.md](docs/07-application-v1.md).
 
 ### Créer le premier administrateur (hors démonstration)
 
@@ -64,6 +74,7 @@ docker compose exec -T db pg_restore -U examsafe -d examsafe --clean < backups/e
 ```
 backend/    API FastAPI (monolithe modulaire), migrations Alembic, tests pytest
 frontend/   Next.js 16 (admin, enseignant, étudiant), tests Playwright
+legacy/     application PHP d'origine (v1), sécurisée, servie par le profil Docker « legacy »
 docs/       audit, choix techniques, architecture, modèle de données, migration, plan
-infra/      scripts d'initialisation des services
+infra/      scripts d'initialisation des services, image et test de fumée de la v1
 ```

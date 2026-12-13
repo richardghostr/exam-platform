@@ -1,7 +1,8 @@
 # ExamSafe — environnement de développement.
 #   docker compose up -d                  → base, redis, api, worker, web, mailpit
 #   docker compose --profile tools up -d  → + Adminer (gestion de la base)
-#   docker compose --profile migration up -d legacy-mysql   → ancienne base pour la migration
+#   docker compose --profile legacy up -d                   → ancienne application PHP (v1) sur :8080
+#   docker compose --profile migration up -d legacy-mysql   → ancienne base seule, pour la migration
 name: examsafe
 
 x-api-env: &api-env
@@ -101,17 +102,51 @@ services:
       ADMINER_DEFAULT_SERVER: db
     ports: ["127.0.0.1:8081:8080"]
 
+  # --- Ancienne application (v1, PHP) : conservée pendant la transition et source de la migration.
+  #   docker compose --profile legacy up -d     → http://localhost:8080 (Mailpit reçoit ses e-mails)
   legacy-mysql:
     image: mysql:8.4
-    profiles: ["migration"]
+    profiles: ["legacy", "migration"]
     environment:
       MYSQL_ROOT_PASSWORD: legacy
       MYSQL_DATABASE: exam_platform
+      MYSQL_USER: examsafe_v1
+      MYSQL_PASSWORD: examsafe_v1
     volumes:
-      - ./exam_platform.sql:/docker-entrypoint-initdb.d/01-legacy.sql:ro
-    ports: ["127.0.0.1:3307:3306"]
+      - legacy_mysql:/var/lib/mysql
+      - ./legacy/database/exam_platform.sql:/docker-entrypoint-initdb.d/01-legacy.sql:ro
+      - ./legacy/database/02-schema-completion.sql:/docker-entrypoint-initdb.d/02-schema-completion.sql:ro
+    ports: ["127.0.0.1:${EXAMSAFE_LEGACY_DB_PORT:-3307}:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ulegacy_probe"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  legacy-web:
+    build:
+      context: .
+      dockerfile: infra/legacy/Dockerfile
+    profiles: ["legacy"]
+    depends_on:
+      legacy-mysql:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      SITE_URL: http://localhost:${EXAMSAFE_LEGACY_PORT:-8080}
+      V2_URL: http://localhost:${EXAMSAFE_WEB_PORT:-3000}
+      DB_HOST: legacy-mysql
+      DB_USER: examsafe_v1
+      DB_PASS: examsafe_v1
+      DB_NAME: exam_platform
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    volumes:
+      - ./legacy:/var/www/html
+    ports: ["127.0.0.1:${EXAMSAFE_LEGACY_PORT:-8080}:80"]
 
 volumes:
+  legacy_mysql:
   pgdata:
   storage:
   web_node_modules:
