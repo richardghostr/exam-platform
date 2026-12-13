@@ -103,6 +103,21 @@ test("de la création de la classe à la consultation de la note", async ({ brow
   await expect(prof.page.getByText("Examen fermé")).toBeVisible();
   await prof.page.getByRole("button", { name: "Publier les résultats" }).click();
   await expect(prof.page.getByText("Résultats publiés : chaque étudiant a été notifié.")).toBeVisible();
+
+  // ---- enseignant : statistiques et relevé de notes, sur cette unique copie
+  await prof.page.getByRole("tab", { name: "Statistiques" }).click();
+  const meanRow = prof.page.locator("div", { has: prof.page.getByText("moyenne", { exact: true }) }).last();
+  await expect(meanRow).toContainText("2,5");
+  await expect(prof.page.getByText(/atteignent le seuil de réussite/)).toBeVisible();
+  await expect(prof.page.getByRole("listitem", { name: /80 à 90 % : 1 copie/ })).toBeAttached();
+  const [download] = await Promise.all([
+    prof.page.waitForEvent("download"),
+    prof.page.getByRole("link", { name: "Télécharger (CSV)" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^releve-.*\.csv$/);
+  const csv = (await (await download.createReadStream()).toArray()).join("");
+  expect(csv).toContain("etudiant.demo@example.com;publiée;1;");
+  expect(csv).toContain(";2,5;3;83,3;1;1,5");
   await expectNoErrors(prof.errors);
 
   // ---- étudiant : consulte sa note et le commentaire

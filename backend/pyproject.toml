@@ -19,6 +19,8 @@ dependencies = [
     "httpx==0.29.0",
     # IA optionnelle (fournisseur Anthropic) : SDK officiel
     "anthropic>=1.17,<2",
+    # Relevés de notes au format Excel
+    "openpyxl>=3.1,<4",
     # Lecture de la base MySQL de la v1 par la migration (pilote en Python pur)
     "pymysql>=1.1,<2",
 ]

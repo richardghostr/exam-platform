@@ -117,7 +117,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 export function FigureRow({ value, label, tone }: { value: number | string; label: string; tone?: "attention" }) {
   return (
     <div className="flex items-baseline gap-4 border-b border-seyes-soft py-3 last:border-b-0">
-      <span className={clsx("figure w-12 shrink-0 text-right text-2xl", tone === "attention" ? "text-margin" : "text-ink")}>{value}</span>
+      <span className={clsx("figure min-w-12 shrink-0 whitespace-nowrap text-right text-2xl", tone === "attention" ? "text-margin" : "text-ink")}>{value}</span>
       <span className="text-graphite">{label}</span>
     </div>
   );

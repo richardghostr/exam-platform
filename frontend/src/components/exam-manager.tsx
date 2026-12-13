@@ -18,10 +18,11 @@ import { formatDateTime } from "@/lib/org";
 import { ExamContentEditor } from "./exam-content-editor";
 import { ExamIncidents } from "./exam-incidents";
 import { ExamSettingsForm } from "./exam-settings-form";
+import { ExamAnalyticsPanel } from "./exam-analytics";
 import { PhaseBadge } from "./exam-table";
 import { Badge, Button, Checkbox, EmptyState, FigureRow, Loading, Notice, PageHeader, Tabs } from "./ui";
 
-type Tab = "settings" | "content" | "assignments" | "attempts" | "incidents";
+type Tab = "settings" | "content" | "assignments" | "attempts" | "stats" | "incidents";
 
 /** Gestion complète d'un examen. `base` : /teacher ou /admin (l'administrateur voit tous les examens de l'établissement). */
 export function ExamManager({ id, base }: { id: string; base: string }) {
@@ -48,6 +49,7 @@ export function ExamManager({ id, base }: { id: string; base: string }) {
           { id: "settings", label: "Paramètres" },
           { id: "assignments", label: "Attribution" },
           { id: "attempts", label: `Copies (${e.submitted})` },
+          ...(e.status !== "draft" ? [{ id: "stats" as const, label: "Statistiques" }] : []),
           ...(e.proctoring_policy.enabled ? [{ id: "incidents" as const, label: "Surveillance" }] : []),
         ]}
       />
@@ -56,6 +58,7 @@ export function ExamManager({ id, base }: { id: string; base: string }) {
         {tab === "content" && <ExamContentEditor key={`${e.status}-${e.question_count}`} exam={e} onSaved={() => exam.refetch()} />}
         {tab === "assignments" && <Assignments exam={e} />}
         {tab === "attempts" && <Attempts exam={e} base={base} />}
+        {tab === "stats" && <ExamAnalyticsPanel exam={e} />}
         {tab === "incidents" && <ExamIncidents exam={e} />}
       </div>
     </>
