@@ -128,7 +128,7 @@ test.describe("caméra", () => {
     // MediaPipe tente d'envoyer des statistiques d'usage à Google : la CSP (connect-src 'self') doit l'empêcher.
     const telemetry = errors.filter((e) => e.includes("odml.pa.googleapis.com"));
     expect(telemetry.every((e) => /violates|Refused/.test(e))).toBe(true);
-    await expectNoErrors(errors.filter((e) => !telemetry.includes(e) && !e.includes("TensorFlow Lite XNNPACK")));
+    await expectNoErrors(errors.filter((e) => !telemetry.includes(e)));
 
     await prof.page.goto(`${examUrl}?tab=incidents`);
     await expect(prof.page.getByRole("row").filter({ hasText: "Visage absent" })).toBeVisible();

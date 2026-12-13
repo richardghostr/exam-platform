@@ -84,6 +84,23 @@ class Span {
 
 const round = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
 
+/**
+ * À la première analyse, TensorFlow Lite écrit « INFO: Created TensorFlow Lite XNNPACK delegate for CPU. »
+ * sur `console.error`. Ce n'est pas une erreur, mais l'outil de développement de Next.js l'affiche comme
+ * telle. Le moteur WebAssembly capture `console.error` à son chargement : le filtre est donc posé pendant
+ * le chargement (le moteur garde ce filtre) et pendant la première analyse. Seul ce message est écarté.
+ */
+function filterTFLiteInfo(): () => void {
+  const original = console.error;
+  console.error = (...args: unknown[]) => {
+    if (typeof args[0] === "string" && args[0].startsWith("INFO: Created TensorFlow Lite")) return;
+    original(...args);
+  };
+  return () => {
+    console.error = original;
+  };
+}
+
 export class ProctoringSession {
   private queue: ProctoringEvent[] = [];
   private cleanups: (() => void)[] = [];
@@ -332,6 +349,7 @@ export class ProctoringSession {
     await video.play().catch(() => undefined);
 
     let detector: import("@mediapipe/tasks-vision").FaceDetector;
+    const restoreConsole = filterTFLiteInfo();
     try {
       // Chargé à la demande : le moteur (≈ 10 Mo) n'est téléchargé que pour un examen avec caméra.
       const { FaceDetector, FilesetResolver } = await import("@mediapipe/tasks-vision");
@@ -347,6 +365,8 @@ export class ProctoringSession {
       this.publish({ camera: "unavailable" });
       this.record("sensor_unavailable", Date.now(), Date.now(), 0.3, { camera: true, engine: true });
       return;
+    } finally {
+      restoreConsole();
     }
     if (this.stopped) {
       detector.close();
@@ -357,12 +377,21 @@ export class ProctoringSession {
     const absent = new Span("face_absent", 5000, GRACE_MS, emit);
     const several = new Span("multiple_faces", 3000, GRACE_MS, emit);
     const away = new Span("looking_away", 5000, GRACE_MS, emit);
+    let first = true;
     const tick = setInterval(() => {
       if (video.readyState < 2) return;
       const now = Date.now();
       // Seuil de présence plus strict que celui du détecteur : un vrai visage dépasse en général 0,85,
       // alors que des motifs (affiche, dessin) peuvent atteindre 0,7.
-      const faces = detector.detectForVideo(video, performance.now()).detections.filter((f) => (f.categories[0]?.score ?? 0) >= FACE_SCORE);
+      const restore = first ? filterTFLiteInfo() : () => undefined;
+      let result;
+      try {
+        result = detector.detectForVideo(video, performance.now());
+      } finally {
+        restore();
+        first = false;
+      }
+      const faces = result.detections.filter((f) => (f.categories[0]?.score ?? 0) >= FACE_SCORE);
       absent.update(faces.length === 0, now);
       several.update(faces.length > 1, now, faces[1]?.categories[0]?.score ?? 0);
       const face = faces[0];
