@@ -58,6 +58,13 @@ passe. Chaque écart est consigné dans `storage/migration-report.json`. Une foi
 `EXAMSAFE_V2_ANNOUNCE=1` affiche dans la v1 un bandeau qui renvoie vers la v2. Détails :
 [docs/05-migration.md](docs/05-migration.md).
 
+### Assistance IA (facultative)
+
+Désactivée par défaut. Pour l'activer, définir `EXAMSAFE_AI_PROVIDER` (`anthropic` ou `ollama`) et ses
+réglages dans `.env`, relancer `docker compose up -d api worker`, puis cocher l'option dans
+**Administration → Réglages**. L'IA propose des notes pour les réponses rédigées et des brouillons de
+questions ; l'enseignant valide toujours. Détails : [docs/09-ia.md](docs/09-ia.md).
+
 ### Créer le premier administrateur (hors démonstration)
 
 ```bash

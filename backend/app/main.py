@@ -11,6 +11,7 @@ from app.core.errors import install_error_handlers, problem
 from app.core.logging import configure_logging
 from app.core.redis import get_redis
 from app.modules.academics.router import router as academics_router
+from app.modules.ai.router import router as ai_router
 from app.modules.attempts.router import router as attempts_router
 from app.modules.exams.router import router as exams_router
 from app.modules.iam.router import router as auth_router
@@ -69,6 +70,7 @@ api.include_router(questions_router)
 api.include_router(exams_router)
 api.include_router(attempts_router)
 api.include_router(proctoring_router)
+api.include_router(ai_router)
 app.include_router(api)
 
 

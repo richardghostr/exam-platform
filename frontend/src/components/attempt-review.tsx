@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { ATTEMPT_STATUS_LABEL, SUBMIT_REASON_LABEL, TYPE_LABELS, points, useReview, type Review, type ReviewItem } from "@/lib/exams";
+import { CONFIDENCE_LABEL, MET_LABEL, useAIReady, type SuggestionDetails } from "@/lib/ai";
 import { formatDateTime } from "@/lib/org";
 import { AnswerView } from "./answer-view";
 import { Badge, Button, Loading, Notice, PageHeader, Textarea } from "./ui";
@@ -13,6 +14,7 @@ const SOURCE_LABEL: Record<string, string> = { auto: "automatique", manual: "ens
 
 export function AttemptReview({ id, base }: { id: string; base: string }) {
   const review = useReview(id);
+  const aiReady = useAIReady();
   const [onlyPending, setOnlyPending] = useState(false);
   if (review.isPending) return <Loading />;
   if (review.isError) return <Notice tone="error">{review.error.message}</Notice>;
@@ -52,7 +54,7 @@ export function AttemptReview({ id, base }: { id: string; base: string }) {
             {s.items.map((it, ii) => {
               const n = starts[si] + ii + 1;
               if (onlyPending && !it.needs_review) return null;
-              return <GradeCard key={it.question_id} item={it} index={n} attemptId={id} />;
+              return <GradeCard key={it.question_id} item={it} index={n} attemptId={id} aiReady={aiReady} />;
             })}
           </ol>
         </section>
@@ -62,14 +64,49 @@ export function AttemptReview({ id, base }: { id: string; base: string }) {
   );
 }
 
-function GradeCard({ item, index, attemptId }: { item: ReviewItem; index: number; attemptId: string }) {
+const AI_TYPES = new Set(["essay", "short_answer"]);
+
+/** Dernière suggestion IA, si aucune note de l'enseignant n'a été posée depuis. */
+function pendingSuggestion(item: ReviewItem) {
+  const last = item.history.findLastIndex((h) => h.source === "ai_suggestion");
+  if (last < 0 || item.history.slice(last + 1).some((h) => h.source === "manual")) return null;
+  const h = item.history[last];
+  return { ...h, details: h.details as SuggestionDetails };
+}
+
+function GradeCard({ item, index, attemptId, aiReady }: { item: ReviewItem; index: number; attemptId: string; aiReady: boolean }) {
   const qc = useQueryClient();
   const [value, setValue] = useState(item.awarded === null ? "" : String(item.awarded).replace(".", ","));
   const [feedback, setFeedback] = useState(item.feedback ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const k = item.key;
+  const suggestion = pendingSuggestion(item);
+  const answerText = typeof item.response?.text === "string" ? item.response.text.trim() : "";
+  const canAsk = aiReady && AI_TYPES.has(item.type) && answerText !== "";
+
+  async function askAI() {
+    setAiError(null);
+    setAsking(true);
+    try {
+      const out = await api<Review>(`/attempts/${attemptId}/answers/${item.question_id}/ai-suggestion`, { method: "POST" });
+      qc.setQueryData(["attempts", "review", attemptId], out);
+    } catch (err) {
+      setAiError(err instanceof ApiError ? err.message : "Suggestion impossible.");
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  function adopt() {
+    if (!suggestion || suggestion.points === null) return;
+    setValue(String(suggestion.points).replace(".", ","));
+    setFeedback(suggestion.feedback ?? "");
+    setSaved(false);
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -106,6 +143,16 @@ function GradeCard({ item, index, attemptId }: { item: ReviewItem; index: number
         {k.type === "short_answer" && <p>Réponses acceptées : {k.accepted_answers.join(" ; ")}</p>}
         {k.model_answer && <p className="whitespace-pre-wrap">Éléments de correction : {k.model_answer}</p>}
       </div>
+      {suggestion && <SuggestionBox s={suggestion} max={item.points} onAdopt={adopt} />}
+      {canAsk && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Button variant="secondary" onClick={askAI} pending={asking}>
+            {suggestion ? "Demander une nouvelle suggestion (IA)" : "Proposer une note (IA)"}
+          </Button>
+          <span className="text-sm text-graphite">La suggestion ne change pas la note : c&apos;est vous qui validez.</span>
+        </div>
+      )}
+      {aiError && <div className="mt-3"><Notice tone="error">{aiError}</Notice></div>}
       <form onSubmit={save} className="mt-4 grid gap-3 border-t border-seyes-soft pt-4 sm:grid-cols-[9rem_1fr_auto] sm:items-end">
         <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-deep">
           Note / {points(item.points)}
@@ -139,6 +186,41 @@ function GradeCard({ item, index, attemptId }: { item: ReviewItem; index: number
         </details>
       )}
     </li>
+  );
+}
+
+function SuggestionBox({ s, max, onAdopt }: { s: ReviewItem["history"][number] & { details: SuggestionDetails }; max: number; onAdopt: () => void }) {
+  const d = s.details;
+  return (
+    <aside aria-label="Suggestion IA" className="mt-4 rounded-control border border-dashed border-ink/40 bg-seyes-soft/40 p-4 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-semibold text-ink-deep">
+          Suggestion IA, à vérifier : <span className="figure">{points(s.points ?? 0)} / {points(max)}</span>
+        </p>
+        <p className="text-graphite">Confiance {CONFIDENCE_LABEL[d.confidence] ?? d.confidence} · {formatDateTime(s.created_at)}</p>
+      </div>
+      {d.suspicious_instructions && (
+        <div className="mt-3">
+          <Notice tone="error">La réponse semble contenir des consignes adressées au correcteur. Relisez-la attentivement : l&apos;IA a reçu l&apos;ordre de les ignorer.</Notice>
+        </div>
+      )}
+      <p className="mt-2 whitespace-pre-wrap text-ink-deep">{d.justification}</p>
+      {d.criteria?.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-1">
+          {d.criteria.map((c, i) => (
+            <li key={i}>
+              <span className="font-semibold">{c.critere}</span> : {MET_LABEL[c.atteint] ?? c.atteint}
+              {c.preuve && <span className="text-graphite"> ({c.preuve})</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {s.feedback && <p className="mt-2"><span className="font-semibold">Commentaire proposé :</span> {s.feedback}</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Button variant="secondary" onClick={onAdopt}>Reprendre cette note</Button>
+        <span className="text-graphite">Pré-remplit le formulaire ; rien n&apos;est enregistré tant que vous ne validez pas.</span>
+      </div>
+    </aside>
   );
 }
 

@@ -229,7 +229,7 @@ export type ReviewItem = {
   needs_review: boolean;
   grade_source: "auto" | "manual" | "ai_suggestion" | null;
   feedback: string | null;
-  history: { source: string; points: number | null; feedback: string | null; grader_name: string | null; created_at: string }[];
+  history: { source: string; points: number | null; feedback: string | null; grader_name: string | null; created_at: string; details: Record<string, unknown> }[];
 };
 
 export type Review = {

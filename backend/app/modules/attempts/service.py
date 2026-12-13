@@ -646,6 +646,7 @@ async def review(db: AsyncSession, ctx: Context, attempt_id: uuid.UUID) -> Revie
                             feedback=g.feedback,
                             grader_name=graders.get(g.grader_id),
                             created_at=g.created_at,
+                            details=g.details if g.source == "ai_suggestion" else {},
                         )
                         for g in history.get(a.id, [])
                     ]

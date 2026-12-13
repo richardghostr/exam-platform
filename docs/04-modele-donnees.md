@@ -97,7 +97,7 @@ organizations ─┬─< memberships >── users ──< sessions
 | Table | Colonnes principales |
 |---|---|
 | `notifications` | id, organization_id, user_id, type, title, body, link, read_at, created_at |
-| `ai_jobs` | id, organization_id, kind, status, input_ref, output jsonb, provider, model, tokens_in, tokens_out, cost_estimate, error, created_by, created_at, finished_at |
+| `ai_jobs` | id, organization_id, kind (`grading_suggestion`, `question_generation`), status (`succeeded`, `failed`), provider, model, input_tokens, output_tokens, entity_id (copie ou lot de questions), error, created_by, created_at. Journal d'appels : ni prompt ni réponse stockés (la suggestion elle-même est dans `answer_grades.details`) |
 | `reports` | id, organization_id, kind, params jsonb, status, file_path, created_by, created_at, expires_at |
 | `audit_log` | id, organization_id?, actor_id?, action, entity_type, entity_id, before jsonb, after jsonb, ip, created_at (ajout seul) |
 | `legacy_id_map` | legacy_table, legacy_id, new_id : traçabilité de la migration |

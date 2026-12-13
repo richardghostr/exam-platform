@@ -181,6 +181,12 @@ export function QuestionEditor({ question, onDone, onCancel }: { question?: Ques
           ))}
         </Select>
       </div>
+      <Checkbox
+        label="Brouillon : à relire avant usage"
+        hint={question?.origin === "ai" ? "Proposée par l'IA. Vérifiez l'énoncé, les réponses et le barème, puis décochez pour pouvoir la publier dans un examen." : "Un examen contenant un brouillon ne peut pas être publié."}
+        checked={form.status === "draft"}
+        onChange={(e) => set("status", e.target.checked ? "draft" : "ready")}
+      />
       <Checkbox label="Partager avec les enseignants de l'établissement" hint="Ils pourront l'utiliser dans leurs examens, sans la modifier." checked={form.shared} onChange={(e) => set("shared", e.target.checked)} />
 
       {error && <Notice tone="error">{error}</Notice>}

@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { BookOpenCheck, Building2, ClipboardList, GraduationCap, KeyRound, LayoutGrid, Library, LogOut, Menu, School, Users, X } from "lucide-react";
+import { BookOpenCheck, Building2, ClipboardList, GraduationCap, KeyRound, LayoutGrid, Library, LogOut, Menu, School, Settings, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -20,6 +20,7 @@ const NAV: Record<Exclude<Area, "account">, NavItem[]> = {
     { href: "/admin/members", label: "Membres", icon: Users },
     { href: "/admin/classes", label: "Classes et matières", icon: School },
     { href: "/admin/exams", label: "Examens", icon: ClipboardList },
+    { href: "/admin/settings", label: "Réglages", icon: Settings },
   ],
   teacher: [
     { href: "/teacher", label: "Mes examens", icon: LayoutGrid },

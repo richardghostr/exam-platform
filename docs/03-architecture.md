@@ -162,6 +162,8 @@ Les politiques sont des fonctions pures, testées unitairement, appelées par le
 
 ## 7. IA
 
+> Ce qui a été réellement livré, et ses écarts avec cette cible : [09 — Assistance IA](09-ia.md).
+
 ```
 ai/
   provider.py      interface LLMProvider { generate_structured(system, user, schema: type[BaseModel]) }

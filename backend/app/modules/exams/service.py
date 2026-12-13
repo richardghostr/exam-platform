@@ -231,6 +231,17 @@ async def problems(db: AsyncSession, exam: Exam) -> list[str]:
         )
         if archived:
             found.append("Certaines questions ont été archivées : retirez-les de l'examen.")
+        drafts = await db.scalar(
+            select(func.count())
+            .select_from(Question)
+            .where(Question.id.in_([i.question_id for i in items]), Question.status == "draft")
+        )
+        if drafts:
+            # Notamment les questions générées par l'IA : jamais publiées sans relecture humaine.
+            found.append(
+                "Certaines questions sont des brouillons (dont celles proposées par l'IA) : "
+                "relisez-les et marquez-les prêtes dans la banque de questions."
+            )
     return found
 
 

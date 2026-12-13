@@ -40,7 +40,13 @@ class Settings(BaseSettings):
 
     # IA (optionnelle : aucune fonction essentielle n'en dépend)
     ai_provider: Literal["disabled", "anthropic", "ollama"] = "disabled"
+    # Clé Anthropic : vide = le SDK cherche ANTHROPIC_API_KEY ou un profil `ant auth login`.
     anthropic_api_key: SecretStr = SecretStr("")
+    anthropic_model: str = "claude-opus-5-5"
+    ollama_url: str = "http://ollama:11434"
+    ollama_model: str = "qwen3:14b"
+    ai_timeout_seconds: float = Field(default=120, gt=0)
+    ai_calls_per_hour: int = Field(default=60, ge=1)  # par utilisateur
 
     password_min_length: int = Field(default=10, ge=8)
 

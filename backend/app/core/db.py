@@ -38,6 +38,10 @@ class IdMixin:
 
 
 class TimestampMixin:
+    # Les horodatages sont posés par la base : les relire (RETURNING) à chaque flush, sinon toute
+    # lecture de `updated_at` après une modification déclenche un chargement paresseux impossible en async.
+    __mapper_args__ = {"eager_defaults": True}
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

@@ -1,16 +1,19 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Plus, Sparkles } from "lucide-react";
 import { useState } from "react";
+import { AIGenerate } from "@/components/ai-generate";
 import { AppShell } from "@/components/app-shell";
 import { QuestionEditor } from "@/components/question-editor";
 import { Badge, Button, EmptyState, Field, Loading, Notice, PageHeader, Pager, Select } from "@/components/ui";
+import { useAIReady } from "@/lib/ai";
 import { api, ApiError } from "@/lib/api";
 import { TYPE_LABELS, useInvalidate, useQuestions, type Question, type QuestionFilters, type QuestionType } from "@/lib/exams";
 
 function Bank() {
   const [filters, setFilters] = useState<QuestionFilters>({ q: "", type: "", scope: "all", page: 1 });
-  const [editing, setEditing] = useState<Question | "new" | null>(null);
+  const [editing, setEditing] = useState<Question | "new" | "ai" | null>(null);
+  const aiReady = useAIReady();
   const [flash, setFlash] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const list = useQuestions(filters);
   const invalidate = useInvalidate();
@@ -24,6 +27,22 @@ function Bank() {
     } catch (e) {
       setFlash({ tone: "error", text: e instanceof ApiError ? e.message : "Suppression impossible." });
     }
+  }
+
+  if (editing === "ai") {
+    return (
+      <AIGenerate
+        onClose={() => setEditing(null)}
+        onDone={(r) => {
+          const n = r.created.length;
+          const parts = [n ? `${n} question${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""} en brouillon : relisez-les avant de les utiliser.` : "Aucune question n'a été retenue."];
+          if (r.rejected.length) parts.push(`Écartées : ${r.rejected.join(" ")}`);
+          setFlash({ tone: n ? "success" : "error", text: parts.join(" ") });
+          setFilters((f) => ({ ...f, page: 1 }));
+          setEditing(null);
+        }}
+      />
+    );
   }
 
   if (editing) {
@@ -62,6 +81,11 @@ function Bank() {
         <Button onClick={() => setEditing("new")}>
           <Plus className="size-4" /> Nouvelle question
         </Button>
+        {aiReady && (
+          <Button variant="secondary" onClick={() => setEditing("ai")}>
+            <Sparkles className="size-4" /> Générer avec l&apos;IA
+          </Button>
+        )}
       </div>
       {flash && <div className="mb-4"><Notice tone={flash.tone}>{flash.text}</Notice></div>}
       {list.isPending ? (

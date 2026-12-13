@@ -285,3 +285,19 @@ async def test_other_organization_cannot_reach_exam(make_client):
     eb = make_client()
     await login(eb, "eleve-b@b.fr")
     assert (await eb.post(f"{API}/student/exams/{ctx['exam_id']}/attempts")).status_code == 404
+
+
+async def test_question_update_returns_updated_question(make_client):
+    """Régression : la modification d'une question renvoyait une erreur 500 (updated_at relu hors contexte)."""
+    org = await create_org("Org Q")
+    await create_user("prof@q.fr", org=org, role="teacher")
+    prof = make_client()
+    await login(prof, "prof@q.fr")
+    r = await prof.post(f"{API}/questions", json={"type": "essay", "stem": "Sujet ?", "status": "draft"})
+    assert r.status_code == 201, r.text
+    q = r.json()
+    assert q["status"] == "draft"
+    r = await prof.put(f"{API}/questions/{q['id']}", json={"type": "essay", "stem": "Sujet relu ?", "status": "ready"})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "ready" and r.json()["stem"] == "Sujet relu ?"
+    assert r.json()["updated_at"] >= q["updated_at"]

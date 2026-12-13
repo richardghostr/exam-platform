@@ -2,6 +2,7 @@
 
 from app.core.db import Base
 from app.modules.academics.models import ClassMember, SchoolClass, Subject
+from app.modules.ai.models import AIJob
 from app.modules.attempts.models import Answer, AnswerGrade, Attempt, Notification
 from app.modules.audit.models import AuditLog
 from app.modules.exams.models import Exam, ExamAssignment, ExamItem, ExamSection, ExamVersion
@@ -12,6 +13,7 @@ from app.modules.proctoring.models import Incident, IncidentDecision, Proctoring
 from app.modules.questions.models import Question, QuestionOption
 
 __all__ = [
+    "AIJob",
     "Answer",
     "AnswerGrade",
     "Attempt",

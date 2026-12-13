@@ -131,6 +131,7 @@ class GradeEntry(BaseModel):
     feedback: str | None
     grader_name: str | None
     created_at: datetime
+    details: dict = {}  # suggestion IA : justification, critères, confiance, modèle
 
 
 class ReviewItem(BaseModel):
