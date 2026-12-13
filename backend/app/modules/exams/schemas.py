@@ -14,11 +14,32 @@ class ResultsPolicy(BaseModel):
 
 
 class ProctoringPolicy(BaseModel):
+    """Surveillance (signaux, avec consentement) et mode examen sécurisé (restrictions de l'interface)."""
+
     enabled: bool = False
     camera: bool = False
     microphone: bool = False
     browser: bool = True  # changements d'onglet, sortie du plein écran, copier-coller
+    # Mode sécurisé : s'applique même sans surveillance, car il ne collecte aucune donnée.
     fullscreen_required: bool = False
+    block_context_menu: bool = False
+    block_clipboard: bool = False  # copier, couper, coller, tout sélectionner, imprimer, enregistrer
+    exit_code_required: bool = False  # « Quitter l'examen » exige un code remis par l'enseignant
+    # Sorties tolérées (onglet masqué ou plein écran quitté) ; None : pas de limite. Exige la surveillance.
+    max_exits: int | None = Field(default=None, ge=0, le=50)
+    exits_action: Literal["warn", "submit"] = "warn"
+
+    @model_validator(mode="after")
+    def _coherent(self):
+        if self.max_exits is not None:
+            if not self.enabled or not (self.browser or self.fullscreen_required):
+                raise ValueError(
+                    "Limiter les sorties suppose de les détecter : activez la surveillance du navigateur "
+                    "ou le plein écran obligatoire."
+                )
+        elif self.exits_action == "submit":
+            raise ValueError("La remise automatique suppose un nombre de sorties tolérées.")
+        return self
 
 
 class ExamIn(BaseModel):

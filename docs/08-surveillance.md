@@ -22,7 +22,7 @@ Ce document décrit la surveillance **telle qu'elle est implémentée**, puis se
 | Réglage | Signaux | Détection |
 |---|---|---|
 | Navigateur | `tab_hidden`, `window_blur` (≥ 1 s), `copy`, `paste` (nombre de caractères collés) | Événements du navigateur, fiables |
-| Plein écran obligatoire | `fullscreen_exit` | Les questions sont masquées hors plein écran |
+| Plein écran obligatoire | `fullscreen_exit` | Les questions sont masquées hors plein écran. Réglage désormais indépendant de la surveillance, avec sorties tolérées : voir [11](11-mode-securise.md) |
 | Caméra | `face_absent` (≥ 5 s), `multiple_faces` (≥ 3 s), `looking_away` (≥ 5 s) | MediaPipe Face Detector (BlazeFace), 1 image/s |
 | Micro | `speech_detected` (≥ 2 s) | Énergie dans la bande vocale 300–3 400 Hz, seuil 4 × le bruit de fond appris |
 | Toujours, si l'examen est surveillé | `connection_lost` (≥ 3 s), `sensor_unavailable` (caméra ou micro refusé ou en panne) | — |

@@ -64,6 +64,9 @@ class EventsAccepted(BaseModel):
     accepted: int
     duplicates: int
     ignored: int
+    exits: int | None = None  # sorties comptées par le serveur, si l'examen fixe une limite
+    max_exits: int | None = None
+    attempt_closed: bool = False  # limite dépassée et remise d'office prévue par l'enseignant
 
 
 class DecisionIn(BaseModel):

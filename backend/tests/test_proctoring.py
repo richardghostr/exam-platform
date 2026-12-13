@@ -67,7 +67,9 @@ async def test_consent_events_incidents_and_review(make_client):
     await login(e1, "e1@a.fr")
     listing = (await e1.get(f"{API}/student/exams")).json()
     assert listing[0]["proctoring"] == {"enabled": True, "camera": False, "microphone": False,
-                                        "browser": True, "fullscreen_required": False}
+                                        "browser": True, "fullscreen_required": False,
+                                        "block_context_menu": False, "block_clipboard": False,
+                                        "exit_code_required": False, "max_exits": None, "exits_action": "warn"}
     # Pas de surveillance sans accord explicite.
     r = await e1.post(f"{API}/student/exams/{exam_id}/attempts")
     assert r.status_code == 409 and r.json()["title"] == "consent_required"
@@ -95,10 +97,10 @@ async def test_consent_events_incidents_and_review(make_client):
         _event("face_absent", now - timedelta(seconds=5), 10),  # caméra non activée par l'examen : ignoré
     ]})
     assert r.status_code == 200, r.text
-    assert r.json() == {"accepted": 3, "duplicates": 0, "ignored": 1}
+    assert r.json() == {"accepted": 3, "duplicates": 0, "ignored": 1, "exits": None, "max_exits": None, "attempt_closed": False}
     # Renvoi après coupure réseau : idempotent.
     r = await e1.post(url, json={"events": [first]})
-    assert r.json() == {"accepted": 0, "duplicates": 1, "ignored": 0}
+    assert r.json() == {"accepted": 0, "duplicates": 1, "ignored": 0, "exits": None, "max_exits": None, "attempt_closed": False}
 
     # Un autre étudiant ne peut pas écrire dans cette copie.
     e2 = make_client()
@@ -151,7 +153,7 @@ async def test_unsupervised_exam_ignores_events(make_client):
     assert r.status_code == 201 and not r.json()["proctoring"]["enabled"]
     r = await e1.post(f"{API}/student/attempts/{r.json()['id']}/events",
                       json={"events": [_event("copy", utcnow())]})
-    assert r.json() == {"accepted": 0, "duplicates": 0, "ignored": 1}
+    assert r.json() == {"accepted": 0, "duplicates": 0, "ignored": 1, "exits": None, "max_exits": None, "attempt_closed": False}
 
 
 async def test_purge_keeps_confirmed_incidents(make_client):

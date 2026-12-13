@@ -1,5 +1,6 @@
 "use client";
 
+import clsx from "clsx";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AppShell } from "@/components/app-shell";
@@ -7,6 +8,7 @@ import { Badge, Button, ButtonLink, Checkbox, EmptyState, Loading, Notice, PageH
 import { api, ApiError } from "@/lib/api";
 import { ATTEMPT_STATUS_LABEL, useStudentExams, type AttemptView, type StudentExam } from "@/lib/exams";
 import { formatDateTime } from "@/lib/org";
+import { describeRules, enterFullscreen, fullscreenSupported } from "@/lib/lockdown";
 import { describePolicy } from "@/lib/proctoring";
 import { useMe } from "@/lib/session";
 
@@ -23,20 +25,34 @@ function ExamCard({ exam }: { exam: StudentExam }) {
   const [consent, setConsent] = useState(false);
   const supervised = exam.proctoring.enabled;
   const devices = exam.proctoring.camera || exam.proctoring.microphone;
+  const rules = describeRules(exam.proctoring);
+  const needsAck = supervised || rules.length > 0;
 
   async function start() {
-    if (!window.confirm(`Commencer « ${exam.title} » ? Vous aurez ${exam.duration_minutes} minutes, et le chronomètre ne s'arrête pas si vous quittez la page.`)) return;
-    setPending(true);
+    // Avec un règlement, la case cochée vaut confirmation : le plein écran doit être demandé tout de suite
+    // après le clic, sans boîte de dialogue intermédiaire (le navigateur l'exige).
+    if (!needsAck && !window.confirm(`Commencer « ${exam.title} » ? Vous aurez ${exam.duration_minutes} minutes, et le chronomètre ne s'arrête pas si vous quittez la page.`)) return;
     setError(null);
+    if (exam.proctoring.fullscreen_required) {
+      if (!fullscreenSupported()) {
+        setError("Cet examen exige le plein écran, que ce navigateur ne permet pas (c'est le cas de Safari sur iPhone). Utilisez un ordinateur, ou Chrome, Edge ou Firefox.");
+        return;
+      }
+      if (!(await enterFullscreen())) {
+        setError("Le plein écran n'a pas été accordé : l'examen ne peut pas commencer. Réessayez et acceptez le plein écran.");
+        return;
+      }
+    }
+    setPending(true);
     try {
-      const a = await api<AttemptView>(`/student/exams/${exam.id}/attempts`, { method: "POST", body: { proctoring_consent: consent } });
-      if (exam.proctoring.fullscreen_required) await document.documentElement.requestFullscreen().catch(() => undefined);
+      const a = await api<AttemptView>(`/student/exams/${exam.id}/attempts`, { method: "POST", body: { proctoring_consent: supervised && consent } });
       // Caméra ou micro : la page de passage est chargée entièrement pour que son autorisation d'accès
       // aux appareils (en-tête Permissions-Policy) s'applique ; ailleurs, ils restent interdits.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- chargement complet voulu
       if (devices) window.location.assign(`/student/attempts/${a.id}`);
       else router.push(`/student/attempts/${a.id}`);
     } catch (e) {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
       setError(e instanceof ApiError ? e.message : "Impossible de commencer l'examen.");
       setPending(false);
     }
@@ -73,19 +89,39 @@ function ExamCard({ exam }: { exam: StudentExam }) {
           ))}
         </ul>
       )}
-      {supervised && (exam.can_start || exam.in_progress_attempt_id) && (
+      {needsAck && (exam.can_start || exam.in_progress_attempt_id) && (
         <div className="mt-4 rounded-control border border-seyes bg-paper px-4 py-3 text-sm">
-          <p className="font-semibold text-ink-deep">Cet examen est surveillé. Pendant l&apos;épreuve sont observés :</p>
-          <ul className="mt-1 list-disc pl-5 text-graphite">
-            {describePolicy(exam.proctoring).map((line) => <li key={line}>{line}</li>)}
-          </ul>
-          <p className="mt-2 text-graphite">
-            Aucune image ni aucun son n&apos;est enregistré ou envoyé. Un signal n&apos;est pas une accusation : votre enseignant examine chacun
-            d&apos;eux avant toute décision. Ces données sont effacées après la période de recours.
-          </p>
+          {rules.length > 0 && (
+            <>
+              <p className="font-semibold text-ink-deep">Règlement de l&apos;examen</p>
+              <ul className="mt-1 list-disc pl-5 text-graphite">
+                {rules.map((line) => <li key={line}>{line}</li>)}
+              </ul>
+              <p className="mt-1 text-graphite">
+                Vous avez {exam.duration_minutes} minutes ; le chronomètre ne s&apos;arrête pas si vous quittez la page. En cas de coupure ou de
+                fermeture accidentelle, revenez ici : vous reprendrez votre copie.
+              </p>
+            </>
+          )}
+          {supervised && (
+            <>
+              <p className={clsx("font-semibold text-ink-deep", rules.length > 0 && "mt-3")}>Cet examen est surveillé. Pendant l&apos;épreuve sont observés :</p>
+              <ul className="mt-1 list-disc pl-5 text-graphite">
+                {describePolicy(exam.proctoring).map((line) => <li key={line}>{line}</li>)}
+              </ul>
+              <p className="mt-2 text-graphite">
+                Aucune image ni aucun son n&apos;est enregistré ou envoyé. Un signal n&apos;est pas une accusation : votre enseignant examine chacun
+                d&apos;eux avant toute décision. Ces données sont effacées après la période de recours.
+              </p>
+            </>
+          )}
           {exam.can_start && !exam.in_progress_attempt_id && (
             <div className="mt-2">
-              <Checkbox label="J'ai lu ces conditions et j'accepte la surveillance de cet examen." checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+              <Checkbox
+                label={supervised ? "J'ai lu ces conditions et j'accepte la surveillance de cet examen." : "J'ai lu le règlement de l'examen."}
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+              />
             </div>
           )}
         </div>
@@ -95,7 +131,7 @@ function ExamCard({ exam }: { exam: StudentExam }) {
         {exam.in_progress_attempt_id ? (
           <ButtonLink href={`/student/attempts/${exam.in_progress_attempt_id}`} reload={devices}>Reprendre l&apos;examen</ButtonLink>
         ) : exam.can_start ? (
-          <Button onClick={start} pending={pending} disabled={supervised && !consent}>{exam.attempts_used ? "Nouvelle tentative" : "Commencer l'examen"}</Button>
+          <Button onClick={start} pending={pending} disabled={needsAck && !consent}>{exam.attempts_used ? "Nouvelle tentative" : "Commencer l'examen"}</Button>
         ) : exam.phase === "scheduled" ? (
           <p className="text-sm text-graphite">Ouverture le {formatDateTime(exam.opens_at)}.</p>
         ) : null}

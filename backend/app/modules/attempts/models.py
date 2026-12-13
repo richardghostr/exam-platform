@@ -25,7 +25,9 @@ class Attempt(IdMixin, Base):
     __tablename__ = "attempts"
     __table_args__ = (
         CheckConstraint("status IN ('in_progress','submitted','graded','published','voided')", name="status"),
-        CheckConstraint("submit_reason IN ('user','timeout','closed')", name="submit_reason"),
+        CheckConstraint(
+            "submit_reason IN ('user','timeout','closed','exit_code','exit_limit')", name="submit_reason"
+        ),
         UniqueConstraint("exam_id", "user_id", "number"),
         # Une seule tentative en cours par étudiant et par examen, garanti par la base.
         Index(

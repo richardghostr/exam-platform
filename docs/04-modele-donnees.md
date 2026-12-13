@@ -75,7 +75,7 @@ organizations ─┬─< memberships >── users ──< sessions
 
 | Table | Colonnes principales | Contraintes |
 |---|---|---|
-| `attempts` | id, organization_id, exam_id, exam_version_id, user_id, number, status (`in_progress`, `submitted`, `graded`, `published`, `voided`), started_at, deadline_at, submitted_at, submit_reason (`user`, `timeout`, `admin`), question_order jsonb, ip, user_agent, score_points, max_points, score_pct, passed, graded_at, published_at | unique (exam_id, user_id, number) ; **index unique partiel** (exam_id, user_id) WHERE status = 'in_progress' : une seule tentative en cours |
+| `attempts` | id, organization_id, exam_id, exam_version_id, user_id, number, status (`in_progress`, `submitted`, `graded`, `published`, `voided`), started_at, deadline_at, submitted_at, submit_reason (`user`, `timeout`, `closed`, `exit_code`, `exit_limit`), question_order jsonb, ip, user_agent, score_points, max_points, score_pct, passed, graded_at, published_at | unique (exam_id, user_id, number) ; **index unique partiel** (exam_id, user_id) WHERE status = 'in_progress' : une seule tentative en cours |
 | `answers` | id, attempt_id, question_id, response jsonb (`{selected:[…]}`, `{text}`, `{value}`), client_revision, saved_at, flagged | unique (attempt_id, question_id) |
 | `answer_grades` | id, answer_id, source (`auto`, `ai_suggestion`, `manual`), points, max_points, feedback, details jsonb (critères, justification et confiance de l'IA), grader_id?, accepted bool, created_at | ajout seul : l'historique complet est conservé |
 | `attempt_comments` | id, attempt_id, author_id, body, created_at | commentaire général sur la copie |
@@ -96,6 +96,8 @@ organizations ─┬─< memberships >── users ──< sessions
 
 | Table | Colonnes principales |
 |---|---|
+| `attempt_exit_codes` | id, organization_id, attempt_id, salt, code_hash (SHA-256, jamais le code), created_by, created_at, expires_at, failed_attempts, used_at, revoked_at | **index unique partiel** (attempt_id) WHERE used_at IS NULL AND revoked_at IS NULL : un seul code actif par copie ([11](11-mode-securise.md)) |
+| `attempt_grants` | id, organization_id, exam_id, user_id, granted_by, reason, created_at | tentative supplémentaire accordée, motif obligatoire ; ajout seul |
 | `notifications` | id, organization_id, user_id, type, title, body, link, read_at, created_at |
 | `ai_jobs` | id, organization_id, kind (`grading_suggestion`, `question_generation`), status (`succeeded`, `failed`), provider, model, input_tokens, output_tokens, entity_id (copie ou lot de questions), error, created_by, created_at. Journal d'appels : ni prompt ni réponse stockés (la suggestion elle-même est dans `answer_grades.details`) |
 | `reports` | id, organization_id, kind, params jsonb, status, file_path, created_by, created_at, expires_at |

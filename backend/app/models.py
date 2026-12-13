@@ -8,6 +8,7 @@ from app.modules.audit.models import AuditLog
 from app.modules.exams.models import Exam, ExamAssignment, ExamItem, ExamSection, ExamVersion
 from app.modules.iam.models import AuthToken, Session, User
 from app.modules.legacy.models import LegacyIdMap
+from app.modules.lockdown.models import AttemptGrant, ExitCode
 from app.modules.organizations.models import Membership, Organization
 from app.modules.proctoring.models import Incident, IncidentDecision, ProctoringEvent
 from app.modules.questions.models import Question, QuestionOption
@@ -17,6 +18,7 @@ __all__ = [
     "Answer",
     "AnswerGrade",
     "Attempt",
+    "AttemptGrant",
     "AuditLog",
     "AuthToken",
     "Base",
@@ -26,6 +28,7 @@ __all__ = [
     "ExamItem",
     "ExamSection",
     "ExamVersion",
+    "ExitCode",
     "Incident",
     "IncidentDecision",
     "LegacyIdMap",

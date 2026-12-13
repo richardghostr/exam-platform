@@ -16,6 +16,12 @@ class ProctoringInfo(BaseModel):
     microphone: bool = False
     browser: bool = False
     fullscreen_required: bool = False
+    # Mode examen sécurisé (indépendant de la surveillance)
+    block_context_menu: bool = False
+    block_clipboard: bool = False
+    exit_code_required: bool = False
+    max_exits: int | None = None
+    exits_action: str = "warn"
 
 
 class StartIn(BaseModel):
@@ -76,6 +82,7 @@ class AttemptView(BaseModel):
     title: str
     instructions: str | None
     status: str
+    submit_reason: str | None = None
     started_at: datetime
     deadline_at: datetime
     server_now: datetime
@@ -123,6 +130,8 @@ class AttemptRow(BaseModel):
     max_points: float
     pending_reviews: int
     open_incidents: int = 0
+    extra_attempts: int = 0  # tentatives supplémentaires accordées à cet étudiant pour cet examen
+    exit_code_failures: int = 0  # saisies de code de sortie erronées
 
 
 class GradeEntry(BaseModel):

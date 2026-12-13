@@ -169,10 +169,22 @@ async def list_student_exams(db: AsyncSession, ctx: Context) -> list[StudentExam
     for e in exam_rows:
         v = await exams.latest_version(db, e.id)
         versions[e.id] = v
+    from app.modules.lockdown.models import AttemptGrant  # import local : lockdown dépend d'attempts
+
+    grants = dict(
+        (
+            await db.execute(
+                select(AttemptGrant.exam_id, func.count())
+                .where(AttemptGrant.exam_id.in_(ids), AttemptGrant.user_id == ctx.user.id)
+                .group_by(AttemptGrant.exam_id)
+            )
+        ).all()
+    )
     now = utcnow()
     out = []
     for e in exam_rows:
         mine = [a for a in attempts if a.exam_id == e.id]
+        allowed_attempts = e.max_attempts + grants.get(e.id, 0)
         phase = exams.phase(e, now)
         in_progress = next((a for a in mine if a.status == "in_progress"), None)
         v = versions[e.id]
@@ -186,12 +198,12 @@ async def list_student_exams(db: AsyncSession, ctx: Context) -> list[StudentExam
                 closes_at=e.closes_at,
                 duration_minutes=e.duration_minutes,
                 question_count=sum(1 for _ in _items(v.content)) if v else 0,
-                max_attempts=e.max_attempts,
+                max_attempts=allowed_attempts,
                 attempts_used=len(mine),
                 in_progress_attempt_id=in_progress.id if in_progress else None,
                 can_start=phase == "open"
                 and in_progress is None
-                and len(mine) < e.max_attempts
+                and len(mine) < allowed_attempts
                 and v is not None,
                 proctoring=proctoring_info(e),
                 results=[
@@ -215,15 +227,38 @@ async def list_student_exams(db: AsyncSession, ctx: Context) -> list[StudentExam
 
 def proctoring_info(exam: Exam) -> ProctoringInfo:
     p = exam.proctoring_policy or {}
+    secure = dict(
+        fullscreen_required=bool(p.get("fullscreen_required")),
+        block_context_menu=bool(p.get("block_context_menu")),
+        block_clipboard=bool(p.get("block_clipboard")),
+        exit_code_required=bool(p.get("exit_code_required")),
+    )
     if not p.get("enabled"):
-        return ProctoringInfo()
+        return ProctoringInfo(**secure)
     return ProctoringInfo(
         enabled=True,
         camera=bool(p.get("camera")),
         microphone=bool(p.get("microphone")),
         browser=bool(p.get("browser")),
-        fullscreen_required=bool(p.get("fullscreen_required")),
+        max_exits=p.get("max_exits"),
+        exits_action=p.get("exits_action", "warn"),
+        **secure,
     )
+
+
+async def extra_attempts(db: AsyncSession, exam_id: uuid.UUID, user_ids) -> dict[uuid.UUID, int]:
+    """Tentatives supplémentaires accordées par un enseignant ou l'administration."""
+    from app.modules.lockdown.models import AttemptGrant  # import local : lockdown dépend d'attempts
+
+    ids = list(user_ids)
+    if not ids:
+        return {}
+    rows = await db.execute(
+        select(AttemptGrant.user_id, func.count())
+        .where(AttemptGrant.exam_id == exam_id, AttemptGrant.user_id.in_(ids))
+        .group_by(AttemptGrant.user_id)
+    )
+    return dict(rows.all())
 
 
 class ConsentRequired(AppError):
@@ -255,7 +290,9 @@ async def start(
         )
         or 0
     )
-    if used >= exam.max_attempts:
+    granted = await extra_attempts(db, exam.id, [ctx.user.id])
+    allowed_attempts = exam.max_attempts + granted.get(ctx.user.id, 0)
+    if used >= allowed_attempts:
         raise Conflict("Vous avez utilisé toutes vos tentatives pour cet examen.")
     supervised = proctoring_info(exam).enabled
     if supervised and not proctoring_consent:
@@ -363,6 +400,7 @@ async def view(db: AsyncSession, ctx: Context, attempt_id: uuid.UUID) -> Attempt
         title=version.content.get("title", ""),
         instructions=version.content.get("instructions"),
         status=attempt.status,
+        submit_reason=attempt.submit_reason,
         started_at=attempt.started_at,
         deadline_at=attempt.deadline_at,
         server_now=now,
@@ -545,6 +583,14 @@ async def _rows(db: AsyncSession, attempts: list[Attempt]) -> list[AttemptRow]:
     from app.modules.proctoring.service import open_counts  # import local : proctoring dépend d'attempts
 
     incidents = await open_counts(db, [a.id for a in attempts]) if attempts else {}
+    from app.modules.lockdown.service import failures  # import local : lockdown dépend d'attempts
+
+    exit_failures = await failures(db, [a.id for a in attempts])
+    extra: dict[tuple, int] = {}
+    for exam_id in {a.exam_id for a in attempts}:
+        users = {a.user_id for a in attempts if a.exam_id == exam_id}
+        for uid, n in (await extra_attempts(db, exam_id, users)).items():
+            extra[(exam_id, uid)] = n
     return [
         AttemptRow(
             id=a.id,
@@ -559,6 +605,8 @@ async def _rows(db: AsyncSession, attempts: list[Attempt]) -> list[AttemptRow]:
             max_points=float(a.max_points),
             pending_reviews=a.pending_reviews,
             open_incidents=incidents.get(a.id, 0),
+            extra_attempts=extra.get((a.exam_id, a.user_id), 0),
+            exit_code_failures=exit_failures.get(a.id, 0),
         )
         for a in attempts
     ]

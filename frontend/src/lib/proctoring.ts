@@ -37,7 +37,16 @@ type ProctoringEvent = {
 };
 
 export type SensorState = "off" | "starting" | "active" | "denied" | "unavailable";
-export type ProctoringStatus = { camera: SensorState; microphone: SensorState; fullscreen: boolean; queued: number };
+export type ProctoringStatus = {
+  camera: SensorState;
+  microphone: SensorState;
+  fullscreen: boolean;
+  queued: number;
+  exits: number | null; // sorties comptées par le serveur, si l'examen fixe une limite
+  closed: boolean; // le serveur a remis la copie d'office (limite de sorties dépassée)
+};
+type EventsAccepted = { accepted: number; exits: number | null; max_exits: number | null; attempt_closed: boolean };
+const EXIT_TYPES: EventType[] = ["tab_hidden", "fullscreen_exit"];
 
 const FLUSH_EVERY = 5000;
 const FACE_SCORE = 0.75;
@@ -107,7 +116,7 @@ export class ProctoringSession {
   private timer: ReturnType<typeof setInterval> | null = null;
   private sending = false;
   private stopped = false;
-  private status: ProctoringStatus = { camera: "off", microphone: "off", fullscreen: false, queued: 0 };
+  private status: ProctoringStatus = { camera: "off", microphone: "off", fullscreen: false, queued: 0, exits: null, closed: false };
   private readonly storageKey: string;
   readonly video: HTMLVideoElement | null = typeof document !== "undefined" ? document.createElement("video") : null;
 
@@ -127,6 +136,7 @@ export class ProctoringSession {
   start() {
     if (!this.policy.enabled) return;
     if (this.policy.browser) this.watchBrowser();
+    if (this.policy.fullscreen_required) this.watchFullscreen();
     this.watchNetwork();
     if (this.policy.microphone) void this.watchMicrophone();
     if (this.policy.camera) void this.watchCamera();
@@ -171,6 +181,8 @@ export class ProctoringSession {
     });
     this.persist();
     this.publish({});
+    // Une sortie est envoyée tout de suite : le serveur la compte et applique la règle de l'examen.
+    if (EXIT_TYPES.includes(type)) void this.flush();
   }
 
   private persist() {
@@ -186,8 +198,10 @@ export class ProctoringSession {
     this.sending = true;
     const batch = this.queue.slice(0, BATCH);
     try {
-      await api(`/student/attempts/${this.attemptId}/events`, { method: "POST", body: { events: batch } });
+      const res = await api<EventsAccepted>(`/student/attempts/${this.attemptId}/events`, { method: "POST", body: { events: batch } });
       this.drop(batch);
+      if (res.exits !== null) this.publish({ exits: res.exits });
+      if (res.attempt_closed) this.publish({ closed: true });
     } catch (e) {
       // Copie remise ou surveillance non applicable : ces signaux ne seront jamais acceptés.
       if (e instanceof ApiError && (e.status === 409 || e.status === 404 || e.status === 422)) this.drop(batch);
@@ -242,7 +256,10 @@ export class ProctoringSession {
       if (hiddenAt !== null) this.record("tab_hidden", hiddenAt, Date.now());
     });
 
-    if (this.policy.fullscreen_required) {
+  }
+
+  private watchFullscreen() {
+    {
       // Le plein écran exige un geste de l'étudiant : seule une sortie après une entrée est un signal.
       // Hors plein écran, la page masque les questions (voir la page de passage).
       let exitedAt: number | null = null;

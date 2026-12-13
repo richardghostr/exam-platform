@@ -16,6 +16,7 @@ from app.modules.analytics.router import router as analytics_router
 from app.modules.attempts.router import router as attempts_router
 from app.modules.exams.router import router as exams_router
 from app.modules.iam.router import router as auth_router
+from app.modules.lockdown.router import router as lockdown_router
 from app.modules.organizations.router import org_router, platform_router
 from app.modules.proctoring.router import router as proctoring_router
 from app.modules.questions.router import router as questions_router
@@ -73,6 +74,7 @@ api.include_router(attempts_router)
 api.include_router(proctoring_router)
 api.include_router(ai_router)
 api.include_router(analytics_router)
+api.include_router(lockdown_router)
 app.include_router(api)
 
 

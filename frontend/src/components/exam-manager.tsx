@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { ApiError } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, ApiError } from "@/lib/api";
 import {
   ATTEMPT_STATUS_LABEL,
   SUBMIT_REASON_LABEL,
@@ -12,6 +13,7 @@ import {
   useExam,
   useExamAction,
   useExamAttempts,
+  type AttemptRow,
   type ExamDetail,
 } from "@/lib/exams";
 import { formatDateTime } from "@/lib/org";
@@ -189,6 +191,90 @@ function Assignments({ exam }: { exam: ExamDetail }) {
   );
 }
 
+function AttemptLine({ a, exam, base, latest }: { a: AttemptRow; exam: ExamDetail; base: string; latest: boolean }) {
+  const qc = useQueryClient();
+  const [code, setCode] = useState<{ code: string; expires_at: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["attempts", "exam", exam.id] });
+
+  async function issueCode() {
+    setBusy(true);
+    setError(null);
+    try {
+      // Affiché ici une seule fois, à dicter à l'étudiant ; le serveur n'en garde qu'une empreinte.
+      setCode(await api<{ code: string; expires_at: string }>(`/attempts/${a.id}/exit-code`, { method: "POST" }));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Génération impossible.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function grant() {
+    const reason = window.prompt(`Autoriser ${a.student_name} à composer de nouveau ? Indiquez le motif (il est conservé dans le journal) :`);
+    if (!reason || reason.trim().length < 3) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/exams/${exam.id}/students/${a.student_id}/attempt-grants`, { method: "POST", body: { reason } });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Autorisation impossible.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const exitByCode = Boolean(exam.proctoring_policy.exit_code_required);
+  return (
+    <tr className="border-b border-seyes-soft align-top">
+      <td className="py-3 pr-4">
+        {a.status === "in_progress" ? a.student_name : (
+          <Link href={`${base}/attempts/${a.id}`} className="font-semibold text-ink hover:underline">{a.student_name}</Link>
+        )}
+        {a.number > 1 && <span className="text-sm text-graphite"> — tentative {a.number}</span>}
+      </td>
+      <td className="py-3 pr-4">
+        <Badge tone={a.status === "submitted" ? "attention" : a.status === "in_progress" ? "ink" : "done"}>{ATTEMPT_STATUS_LABEL[a.status]}</Badge>
+        {a.pending_reviews > 0 && <span className="ml-2 text-sm text-margin">{a.pending_reviews} à corriger</span>}
+        {a.open_incidents > 0 && (
+          <Link href="?tab=incidents" className="ml-2 text-sm text-margin hover:underline">
+            {a.open_incidents} signal{a.open_incidents > 1 ? "s" : ""} à vérifier
+          </Link>
+        )}
+        {a.exit_code_failures > 0 && (
+          <span className="ml-2 text-sm text-margin">{a.exit_code_failures} code{a.exit_code_failures > 1 ? "s" : ""} de sortie erroné{a.exit_code_failures > 1 ? "s" : ""}</span>
+        )}
+      </td>
+      <td className="py-3 pr-4 text-sm text-graphite">
+        {a.submitted_at ? `${formatDateTime(a.submitted_at)} (${SUBMIT_REASON_LABEL[a.submit_reason ?? "user"]})` : "—"}
+      </td>
+      <td className="figure py-3 pr-4 text-right">{a.score_points === null ? "—" : `${points(a.score_points)} / ${points(a.max_points)}`}</td>
+      <td className="py-3 text-sm">
+        <div className="flex flex-col items-start gap-1.5">
+          {a.status === "in_progress" && exitByCode && (
+            <Button variant="secondary" onClick={issueCode} pending={busy}>{code ? "Nouveau code de sortie" : "Code de sortie"}</Button>
+          )}
+          {code && a.status === "in_progress" && (
+            <p role="status" aria-label="Code de sortie">
+              <span className="figure text-lg tracking-widest text-ink-deep">{code.code}</span>
+              <span className="block text-graphite">À dicter à l&apos;étudiant ; valable jusqu&apos;à {formatDateTime(code.expires_at)}, une seule fois.</span>
+            </p>
+          )}
+          {a.status !== "in_progress" && latest && (
+            <Button variant="quiet" onClick={grant} pending={busy}>Autoriser une nouvelle tentative</Button>
+          )}
+          {a.extra_attempts > 0 && latest && (
+            <span className="text-graphite">{a.extra_attempts} tentative{a.extra_attempts > 1 ? "s" : ""} supplémentaire{a.extra_attempts > 1 ? "s" : ""} accordée{a.extra_attempts > 1 ? "s" : ""}</span>
+          )}
+          {error && <span className="text-margin">{error}</span>}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 function Attempts({ exam, base }: { exam: ExamDetail; base: string }) {
   const rows = useExamAttempts(exam.id, exam.status !== "draft");
   if (exam.status === "draft") return <EmptyState title="Pas encore de copie.">Les copies apparaîtront ici une fois l&apos;examen publié.</EmptyState>;
@@ -203,32 +289,19 @@ function Attempts({ exam, base }: { exam: ExamDetail; base: string }) {
             <th scope="col" className="py-2 pr-4 font-semibold">Étudiant</th>
             <th scope="col" className="py-2 pr-4 font-semibold">État</th>
             <th scope="col" className="py-2 pr-4 font-semibold">Remise</th>
-            <th scope="col" className="py-2 text-right font-semibold">Note</th>
+            <th scope="col" className="py-2 pr-4 text-right font-semibold">Note</th>
+            <th scope="col" className="py-2 font-semibold"><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
           {rows.data.map((a) => (
-            <tr key={a.id} className="border-b border-seyes-soft">
-              <td className="py-3 pr-4">
-                {a.status === "in_progress" ? a.student_name : (
-                  <Link href={`${base}/attempts/${a.id}`} className="font-semibold text-ink hover:underline">{a.student_name}</Link>
-                )}
-                {a.number > 1 && <span className="text-sm text-graphite"> — tentative {a.number}</span>}
-              </td>
-              <td className="py-3 pr-4">
-                <Badge tone={a.status === "submitted" ? "attention" : a.status === "in_progress" ? "ink" : "done"}>{ATTEMPT_STATUS_LABEL[a.status]}</Badge>
-                {a.pending_reviews > 0 && <span className="ml-2 text-sm text-margin">{a.pending_reviews} à corriger</span>}
-                {a.open_incidents > 0 && (
-                  <Link href="?tab=incidents" className="ml-2 text-sm text-margin hover:underline">
-                    {a.open_incidents} signal{a.open_incidents > 1 ? "s" : ""} à vérifier
-                  </Link>
-                )}
-              </td>
-              <td className="py-3 pr-4 text-sm text-graphite">
-                {a.submitted_at ? `${formatDateTime(a.submitted_at)} (${SUBMIT_REASON_LABEL[a.submit_reason ?? "user"]})` : "—"}
-              </td>
-              <td className="figure py-3 text-right">{a.score_points === null ? "—" : `${points(a.score_points)} / ${points(a.max_points)}`}</td>
-            </tr>
+            <AttemptLine
+              key={a.id}
+              a={a}
+              exam={exam}
+              base={base}
+              latest={!rows.data.some((b) => b.student_id === a.student_id && b.number > a.number)}
+            />
           ))}
         </tbody>
       </table>

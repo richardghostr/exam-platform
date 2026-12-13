@@ -10,6 +10,7 @@ export type Problem = {
   errors?: { loc: (string | number)[]; msg: string }[];
   problems?: string[];
   retry_after?: number;
+  remaining_tries?: number;
 };
 
 export class ApiError extends Error {

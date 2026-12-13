@@ -164,7 +164,18 @@ async def ingest(db: AsyncSession, ctx: Context, attempt_id: uuid.UUID, body: Ev
             continue
         accepted += 1
         await _attach(db, attempt, event_id, ev.type, started, ended, ev.confidence)
-    return EventsAccepted(accepted=accepted, duplicates=duplicates, ignored=ignored)
+    # Import local : lockdown dépend de proctoring.
+    from app.modules.lockdown.service import enforce_exit_limit
+
+    exits, closed = await enforce_exit_limit(db, attempt, exam)
+    return EventsAccepted(
+        accepted=accepted,
+        duplicates=duplicates,
+        ignored=ignored,
+        exits=exits,
+        max_exits=policy.get("max_exits"),
+        attempt_closed=closed,
+    )
 
 
 async def _attach(

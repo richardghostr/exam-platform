@@ -123,7 +123,7 @@ export type ExamDetail = ExamSummary & {
   shuffle_questions: boolean;
   shuffle_options: boolean;
   results_policy: ResultsPolicy;
-  proctoring_policy: Record<string, boolean>;
+  proctoring_policy: ExamPolicy;
   sections: { title: string; items: ExamItem[] }[];
   class_ids: string[];
   user_ids: string[];
@@ -144,7 +144,7 @@ export type ExamSettingsInput = {
   shuffle_questions: boolean;
   shuffle_options: boolean;
   results_policy: ResultsPolicy;
-  proctoring_policy: Record<string, boolean>;
+  proctoring_policy: ExamPolicy;
 };
 
 export const PHASE_LABEL: Record<Phase, string> = {
@@ -182,11 +182,29 @@ export type AttemptRow = {
   status: AttemptStatus;
   started_at: string;
   submitted_at: string | null;
-  submit_reason: "user" | "timeout" | "closed" | null;
+  submit_reason: SubmitReason | null;
   score_points: number | null;
   max_points: number;
   pending_reviews: number;
   open_incidents: number;
+  extra_attempts: number;
+  exit_code_failures: number;
+};
+
+export type SubmitReason = keyof typeof SUBMIT_REASON_LABEL;
+
+/** Surveillance (signaux, avec consentement) et mode examen sécurisé (restrictions de l'interface). */
+export type ExamPolicy = {
+  enabled?: boolean;
+  camera?: boolean;
+  microphone?: boolean;
+  browser?: boolean;
+  fullscreen_required?: boolean;
+  block_context_menu?: boolean;
+  block_clipboard?: boolean;
+  exit_code_required?: boolean;
+  max_exits?: number | null;
+  exits_action?: "warn" | "submit";
 };
 
 export type AttemptStatus = "in_progress" | "submitted" | "graded" | "published" | "voided";
@@ -199,7 +217,13 @@ export const ATTEMPT_STATUS_LABEL: Record<AttemptStatus, string> = {
   voided: "Annulée",
 };
 
-export const SUBMIT_REASON_LABEL = { user: "remise par l'étudiant", timeout: "temps écoulé", closed: "examen fermé" } as const;
+export const SUBMIT_REASON_LABEL = {
+  user: "remise par l'étudiant",
+  timeout: "temps écoulé",
+  closed: "examen fermé",
+  exit_code: "sortie autorisée par code",
+  exit_limit: "trop de sorties de l'examen",
+} as const;
 
 export type Option = { id: string; text: string };
 export type Response = { option_ids?: string[]; value?: string; text?: string };
@@ -248,7 +272,18 @@ export const useReview = (attemptId: string) =>
 
 // ---------------------------------------------------------------- étudiant
 
-export type ProctoringInfo = { enabled: boolean; camera: boolean; microphone: boolean; browser: boolean; fullscreen_required: boolean };
+export type ProctoringInfo = {
+  enabled: boolean;
+  camera: boolean;
+  microphone: boolean;
+  browser: boolean;
+  fullscreen_required: boolean;
+  block_context_menu: boolean;
+  block_clipboard: boolean;
+  exit_code_required: boolean;
+  max_exits: number | null;
+  exits_action: "warn" | "submit";
+};
 
 export type StudentExam = {
   id: string;
@@ -284,6 +319,7 @@ export type AttemptView = {
   title: string;
   instructions: string | null;
   status: AttemptStatus;
+  submit_reason: SubmitReason | null;
   started_at: string;
   deadline_at: string;
   server_now: string;

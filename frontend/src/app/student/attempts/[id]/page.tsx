@@ -1,13 +1,14 @@
 "use client";
 
 import clsx from "clsx";
-import { Camera, Flag, Maximize, Mic, ShieldCheck } from "lucide-react";
+import { Camera, Flag, LogOut, Maximize, Mic, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppShell } from "@/components/app-shell";
+import { AppShell, useFocusMode } from "@/components/app-shell";
 import { WithRouteId } from "@/components/route-id";
-import { Button, ButtonLink, Loading, Notice } from "@/components/ui";
+import { Button, ButtonLink, Field, Loading, Notice } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { TYPE_LABELS, points, type AttemptView, type ItemView, type Response } from "@/lib/exams";
+import { enterFullscreen, useFullscreen, useLockdown } from "@/lib/lockdown";
 import { ProctoringSession, type ProctoringStatus, type SensorState } from "@/lib/proctoring";
 
 type SaveState = "idle" | "pending" | "saved" | "error";
@@ -95,9 +96,20 @@ function TakeExam({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supervised, id]);
 
+  // La copie a été remise d'office par le serveur (limite de sorties) : recharger son état réel.
+  useEffect(() => {
+    if (watch?.closed) void load();
+  }, [watch?.closed, load]);
+
   const items = useMemo(() => view?.sections.flatMap((s) => s.items.map((it) => ({ ...it, section: s.title }))) ?? [], [view]);
   const remaining = view ? (new Date(view.deadline_at).getTime() - (now + offset)) / 1000 : 0;
   const open = view?.status === "in_progress" && !closedReason;
+  const rules = view?.proctoring;
+  const secure = Boolean(rules && (rules.fullscreen_required || rules.block_clipboard || rules.block_context_menu || rules.exit_code_required));
+  const blocked = useLockdown({ block_clipboard: Boolean(rules?.block_clipboard), block_context_menu: Boolean(rules?.block_context_menu) }, open);
+  const fullscreen = useFullscreen();
+  const [exiting, setExiting] = useState(false);
+  useFocusMode(secure && open);
 
   const send = useCallback(
     (qid: string) => {
@@ -165,10 +177,15 @@ function TakeExam({ id }: { id: string }) {
     return () => clearTimeout(t);
   }, [open, deadline, offset, submit]);
 
-  // Quitter avec des sauvegardes en attente : avertir.
+  // Quitter avec des sauvegardes en attente, ou pendant une épreuve sécurisée : avertir. Une fermeture
+  // accidentelle n'est pas une remise : en revenant sur la page, l'étudiant reprend sa copie.
+  const secureRef = useRef(false);
+  useEffect(() => {
+    secureRef.current = secure && open;
+  }, [secure, open]);
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
-      if (Object.values(entriesRef.current).some((x) => x.state === "pending" || x.state === "error")) e.preventDefault();
+      if (secureRef.current || Object.values(entriesRef.current).some((x) => x.state === "pending" || x.state === "error")) e.preventDefault();
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
@@ -188,8 +205,14 @@ function TakeExam({ id }: { id: string }) {
       <div className="flex max-w-xl flex-col gap-4">
         <h1>{view.title}</h1>
         <Notice tone="success">
-          {submittedBy === "timeout" ? "Le temps est écoulé : votre copie a été remise automatiquement." : "Votre copie a été remise."} Vous serez
-          notifié(e) quand les résultats seront publiés.
+          {submittedBy === "timeout" || view.submit_reason === "timeout"
+            ? "Le temps est écoulé : votre copie a été remise automatiquement."
+            : view.submit_reason === "exit_code"
+              ? "Vous avez quitté l'examen avec l'autorisation de votre enseignant : votre copie est remise et ne peut plus être reprise."
+              : view.submit_reason === "exit_limit"
+                ? "Vous êtes sorti(e) de l'examen plus de fois que le règlement ne le permet : votre copie a été remise d'office, avec les réponses enregistrées."
+                : "Votre copie a été remise."}{" "}
+          Vous serez notifié(e) quand les résultats seront publiés.
         </Notice>
         <div><ButtonLink href="/student">Retour à mes examens</ButtonLink></div>
       </div>
@@ -218,16 +241,30 @@ function TakeExam({ id }: { id: string }) {
       </header>
 
       {closedReason && <Notice tone="error">{closedReason}</Notice>}
+      {blocked && (
+        <div role="status" className="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-control bg-ink-deep px-4 py-2 text-sm text-white shadow-lg">{blocked}</div>
+      )}
+      {rules?.max_exits != null && watch?.exits != null && watch.exits > 0 && (
+        <Notice tone="error">
+          Sortie de l&apos;examen détectée ({watch.exits} sur {rules.max_exits} tolérée{rules.max_exits > 1 ? "s" : ""}).{" "}
+          {rules.exits_action === "submit"
+            ? "Au-delà, votre copie sera remise d'office, avec les réponses déjà enregistrées."
+            : "Votre enseignant en est informé ; ce n'est pas une accusation."}
+        </Notice>
+      )}
       {supervised && watch && <WatchPanel status={watch} session={session} camera={view.proctoring.camera} microphone={view.proctoring.microphone} />}
       {index === 0 && view.instructions && <Notice>{view.instructions}</Notice>}
 
       <div className="grid gap-8 lg:grid-cols-[1fr_14rem]">
-        <article aria-labelledby="enonce" className="paper-seyes relative rounded-sheet border border-seyes p-1">
-          {supervised && view.proctoring.fullscreen_required && watch && !watch.fullscreen && (
+        <article aria-labelledby="enonce" className={clsx("paper-seyes relative rounded-sheet border border-seyes p-1", rules?.block_clipboard && "select-none [&_input]:select-text [&_textarea]:select-text")}>
+          {view.proctoring.fullscreen_required && !fullscreen && (
             <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-4 rounded-sheet bg-paper p-6 text-center">
               <Maximize className="size-8 text-ink" aria-hidden />
-              <p className="max-w-sm">Cet examen se passe en plein écran. Les questions s&apos;affichent dès que vous y êtes ; chaque sortie est signalée à votre enseignant.</p>
-              <Button onClick={() => document.documentElement.requestFullscreen().catch(() => undefined)}>Passer en plein écran</Button>
+              <p className="max-w-sm">
+                Cet examen se passe en plein écran. Les questions s&apos;affichent dès que vous y êtes
+                {supervised && view.proctoring.browser ? " ; chaque sortie est signalée à votre enseignant" : ""}. Vos réponses et le chronomètre continuent.
+              </p>
+              <Button onClick={() => void enterFullscreen()}>Passer en plein écran</Button>
             </div>
           )}
           <div className="rounded-sheet bg-paper/95 p-6">
@@ -287,9 +324,77 @@ function TakeExam({ id }: { id: string }) {
             Remettre ma copie
           </Button>
           <p className="text-sm text-graphite">Vos réponses sont enregistrées au fil de l&apos;eau. En cas de coupure, revenez sur cette page : vous reprendrez où vous en étiez.</p>
+          {view.proctoring.exit_code_required && (
+            <Button variant="danger" onClick={() => setExiting(true)} disabled={!open}>
+              <LogOut className="size-4" /> Quitter l&apos;examen
+            </Button>
+          )}
         </aside>
       </div>
+      {exiting && (
+        <ExitDialog
+          attemptId={id}
+          beforeExit={async () => {
+            await flush();
+          }}
+          onCancel={() => setExiting(false)}
+          onExited={async () => {
+            await proctoring.current?.stop();
+            if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+            setExiting(false);
+            await load();
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/** Sortie contrôlée : le code est vérifié par le serveur, qui clôt la copie. Rien n'est jugé ici. */
+function ExitDialog({ attemptId, beforeExit, onCancel, onExited }: { attemptId: string; beforeExit: () => Promise<void>; onCancel: () => void; onExited: () => Promise<void> }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const dialog = useCallback((el: HTMLDialogElement | null) => {
+    if (el && !el.open) el.showModal();
+  }, []);
+
+  async function confirm(e: React.FormEvent) {
+    e.preventDefault();
+    setPending(true);
+    setError(null);
+    try {
+      await beforeExit(); // les réponses en cours d'enregistrement partent avant la clôture
+      await api(`/student/attempts/${attemptId}/exit`, { method: "POST", body: { code } });
+      await onExited();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const left = err.problem.remaining_tries;
+        setError(typeof left === "number" && left > 0 ? `${err.message} Il reste ${left} essai${left > 1 ? "s" : ""} avec ce code.` : err.message);
+        if (err.code === "attempt_closed") await onExited();
+      } else setError("Vérification impossible. Vérifiez votre connexion et réessayez.");
+      setPending(false);
+    }
+  }
+
+  return (
+    <dialog ref={dialog} onCancel={onCancel} aria-labelledby="exit-title" className="m-auto w-full max-w-md rounded-sheet border border-seyes bg-white p-6 backdrop:bg-ink-deep/40">
+      <form onSubmit={confirm} className="flex flex-col gap-4">
+        <h2 id="exit-title" className="text-xl">Quitter l&apos;examen</h2>
+        <p className="text-sm text-ink-deep">
+          Quitter l&apos;examen <strong>clôt définitivement votre copie</strong> : vos réponses enregistrées sont remises telles quelles, et vous ne
+          pourrez pas la reprendre. Une nouvelle tentative n&apos;est possible que si le règlement de l&apos;examen ou votre enseignant
+          l&apos;autorise.
+        </p>
+        <p className="text-sm text-graphite">Demandez le code de sortie à votre enseignant ou au surveillant. Il est valable quelques minutes et une seule fois.</p>
+        <Field label="Code de sortie" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} required maxLength={32} placeholder="ABCD-EFGH" />
+        {error && <Notice tone="error">{error}</Notice>}
+        <div className="flex flex-wrap justify-end gap-3">
+          <Button type="button" variant="secondary" onClick={onCancel} disabled={pending}>Continuer l&apos;examen</Button>
+          <Button type="submit" variant="danger" pending={pending}>Quitter définitivement</Button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 

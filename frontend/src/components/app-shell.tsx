@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { BookOpenCheck, Building2, ClipboardList, GraduationCap, KeyRound, LayoutGrid, Library, LogOut, Menu, School, Settings, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { homeFor, ROLE_LABEL, useLogout, useMe, useSwitchOrganization, type Me, type Role } from "@/lib/session";
 import { Loading } from "./ui";
@@ -36,6 +36,17 @@ function allowed(me: Me, area: Area): boolean {
   if (area === "account") return true;
   if (area === "platform") return me.user.is_platform_admin;
   return me.active_organization?.role === AREA_ROLE[area];
+}
+
+// Mode concentration : pendant une épreuve en mode sécurisé, la page n'offre aucun lien pour en sortir.
+const FocusContext = createContext<(on: boolean) => void>(() => undefined);
+
+export function useFocusMode(on: boolean) {
+  const setFocus = useContext(FocusContext);
+  useEffect(() => {
+    setFocus(on);
+    return () => setFocus(false);
+  }, [on, setFocus]);
 }
 
 export function AppShell({ area, children }: { area: Area; children: React.ReactNode }) {
@@ -77,12 +88,14 @@ function Shell({ me, area, children }: { me: Me; area: Area; children: React.Rea
   const navArea: Exclude<Area, "account"> =
     area === "account" ? (me.active_organization ? (Object.entries(AREA_ROLE).find(([, r]) => r === me.active_organization!.role)![0] as Exclude<Area, "account">) : "platform") : area;
   const items = NAV[navArea];
+  const [focus, setFocus] = useState(false);
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_1fr]">
-      <div className="flex items-center justify-between border-b border-seyes px-4 py-3 lg:hidden">
+    <FocusContext.Provider value={setFocus}>
+    <div className={clsx("min-h-dvh", !focus && "lg:grid lg:grid-cols-[17rem_1fr]")}>
+      <div className={clsx("flex items-center justify-between border-b border-seyes px-4 py-3", !focus && "lg:hidden")}>
         <Brand />
-        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="app-nav" className="rounded p-2 text-ink">
+        <button type="button" hidden={focus} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="app-nav" className="rounded p-2 text-ink">
           {open ? <X className="size-5" /> : <Menu className="size-5" />}
           <span className="sr-only">{open ? "Fermer le menu" : "Ouvrir le menu"}</span>
         </button>
@@ -91,8 +104,8 @@ function Shell({ me, area, children }: { me: Me; area: Area; children: React.Rea
       <aside
         id="app-nav"
         className={clsx(
-          "margin-rule flex-col bg-paper-deep lg:sticky lg:top-0 lg:flex lg:h-dvh",
-          open ? "flex" : "hidden",
+          "margin-rule flex-col bg-paper-deep lg:sticky lg:top-0 lg:h-dvh",
+          focus ? "hidden" : open ? "flex lg:flex" : "hidden lg:flex",
         )}
       >
         <div className="hidden px-6 pt-6 pb-4 lg:block">
@@ -173,6 +186,7 @@ function Shell({ me, area, children }: { me: Me; area: Area; children: React.Rea
         {children}
       </main>
     </div>
+    </FocusContext.Provider>
   );
 }
 
