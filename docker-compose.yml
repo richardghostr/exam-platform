@@ -1,0 +1,159 @@
+# ExamSafe — environnement de développement.
+#   docker compose up -d                  → base, redis, api, worker, web, mailpit
+#   docker compose --profile tools up -d  → + Adminer (gestion de la base)
+#   docker compose --profile legacy up -d                   → ancienne application PHP (v1) sur :8080
+#   docker compose --profile migration up -d legacy-mysql   → ancienne base seule, pour la migration
+name: examsafe
+
+x-api-env: &api-env
+  EXAMSAFE_ENV: development
+  EXAMSAFE_DATABASE_URL: postgresql+psycopg://examsafe:examsafe@db:5432/examsafe
+  EXAMSAFE_REDIS_URL: redis://redis:6379/0
+  EXAMSAFE_PUBLIC_URL: http://localhost:3000
+  EXAMSAFE_SMTP_HOST: mailpit
+  EXAMSAFE_SMTP_PORT: "1025"
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: examsafe
+      POSTGRES_PASSWORD: examsafe
+      POSTGRES_DB: examsafe
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports: ["127.0.0.1:${EXAMSAFE_DB_PORT:-5433}:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U examsafe -d examsafe"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app"
+    environment:
+      <<: *api-env
+      EXAMSAFE_TEST_DATABASE_URL: postgresql+psycopg://examsafe:examsafe@db:5432/examsafe_test
+      # Migration v1 → v2 : lecture seule de la base MySQL de la v1 (profil « legacy » ou « migration »).
+      EXAMSAFE_LEGACY_DB_HOST: legacy-mysql
+      EXAMSAFE_LEGACY_DB_USER: examsafe_v1
+      EXAMSAFE_LEGACY_DB_PASSWORD: ${EXAMSAFE_LEGACY_DB_PASSWORD:-examsafe_v1}
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./backend:/app
+      - storage:/app/storage
+    ports: ["127.0.0.1:${EXAMSAFE_API_PORT:-8010}:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/ready')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  worker:
+    build: ./backend
+    command: ["procrastinate", "--app=app.worker.app", "worker"]
+    environment: *api-env
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./backend:/app
+      - storage:/app/storage
+    depends_on:
+      api: { condition: service_healthy }
+
+  web:
+    build: ./frontend
+    command: ["npm", "run", "dev"]
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      WATCHPACK_POLLING: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - ./frontend:/app
+      - web_node_modules:/app/node_modules
+      - web_next:/app/.next
+    ports: ["127.0.0.1:${EXAMSAFE_WEB_PORT:-3000}:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:8025:8025"]
+
+  adminer:
+    image: adminer:latest
+    profiles: ["tools"]
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    ports: ["127.0.0.1:8081:8080"]
+
+  # --- Ancienne application (v1, PHP) : conservée pendant la transition et source de la migration.
+  #   docker compose --profile legacy up -d     → http://localhost:8080 (Mailpit reçoit ses e-mails)
+  legacy-mysql:
+    image: mysql:8.4
+    profiles: ["legacy", "migration"]
+    environment:
+      MYSQL_ROOT_PASSWORD: legacy
+      MYSQL_DATABASE: exam_platform
+      MYSQL_USER: examsafe_v1
+      MYSQL_PASSWORD: examsafe_v1
+    volumes:
+      - legacy_mysql:/var/lib/mysql
+      - ./legacy/database/exam_platform.sql:/docker-entrypoint-initdb.d/01-legacy.sql:ro
+      - ./legacy/database/02-schema-completion.sql:/docker-entrypoint-initdb.d/02-schema-completion.sql:ro
+    ports: ["127.0.0.1:${EXAMSAFE_LEGACY_DB_PORT:-3307}:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ulegacy_probe"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  legacy-web:
+    build:
+      context: .
+      dockerfile: infra/legacy/Dockerfile
+    profiles: ["legacy"]
+    depends_on:
+      legacy-mysql:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      SITE_URL: http://localhost:${EXAMSAFE_LEGACY_PORT:-8080}
+      V2_URL: http://localhost:${EXAMSAFE_WEB_PORT:-3000}
+      # Bandeau « nouvelle version » dans la v1 : à n'activer qu'après la migration des données.
+      V2_ANNOUNCE: ${EXAMSAFE_V2_ANNOUNCE:-0}
+      DB_HOST: legacy-mysql
+      DB_USER: examsafe_v1
+      DB_PASS: examsafe_v1
+      DB_NAME: exam_platform
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    volumes:
+      - ./legacy:/var/www/html
+    ports: ["127.0.0.1:${EXAMSAFE_LEGACY_PORT:-8080}:80"]
+
+volumes:
+  legacy_mysql:
+  pgdata:
+  storage:
+  web_node_modules:
+  web_next:
