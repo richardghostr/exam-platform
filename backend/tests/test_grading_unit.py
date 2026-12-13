@@ -47,6 +47,9 @@ def test_short_answer_exact_and_near_match_goes_to_teacher():
     assert near.points == Decimal("0.00") and near.needs_review
     wrong = grade(k, {"text": "Pérou"})
     assert wrong.points == Decimal("0.00") and not wrong.needs_review
+    # Sans réponse attendue (question héritée de la v1), jamais de 0 automatique.
+    legacy = grade(key("short_answer"), {"text": "Yaoundé"})
+    assert legacy.points is None and legacy.needs_review
 
 
 def test_essay_never_graded_automatically():

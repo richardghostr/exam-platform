@@ -7,13 +7,19 @@ if (!defined('DB_HOST')) {
 // Connexion à la base de données
 $conn = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
 
-// Vérifier la connexion
+// Vérifier la connexion (le détail technique va dans les journaux, jamais à l'écran)
 if ($conn->connect_error) {
-    die("Erreur de connexion à la base de données: " . $conn->connect_error);
+    error_log('Connexion MySQL impossible : ' . $conn->connect_error);
+    http_response_code(503);
+    die('Service momentanément indisponible. Réessayez dans quelques instants.');
 }
 
 // Définir le jeu de caractères
 $conn->set_charset("utf8mb4");
+
+// Une seule horloge : NOW() et CURRENT_TIMESTAMP de MySQL suivent le fuseau de PHP (Europe/Paris).
+// Sans cela, les dates écrites par PHP (date()) et par MySQL (NOW()) différaient d'une à deux heures.
+$conn->query("SET time_zone = '" . date('P') . "'");
 
 /**
  * Fonction pour exécuter une requête préparée et retourner le résultat

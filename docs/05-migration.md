@@ -56,3 +56,45 @@ Les tables de réponses (`user_answers`, `question_answers`) et de résultats (`
 - La migration n'écrit que dans la nouvelle base. **Retour arrière = restauration du dump.**
   L'ancienne application et sa base restent intactes et réutilisables tant que la bascule n'est pas validée.
 - Après validation, l'application PHP est déplacée dans `legacy/` (conservée dans le dépôt et l'historique Git).
+
+## Implémentation (13/12/2026)
+
+Commande : `python -m app.cli migrate-legacy [--dry-run] [--org-name …] [--org-slug …] [--timezone Europe/Paris]`.
+Code : `backend/app/modules/legacy/` (`source.py` lit MySQL, `migrate.py` transforme, `models.py` porte
+`legacy_id_map`). Tests : `backend/tests/test_legacy_migration.py` (jeu de données reproduisant les cas réels
+de la v1, connexion avec l'ancien mot de passe, idempotence).
+
+### Écarts assumés par rapport au plan ci-dessus
+
+| Plan | Réalisé | Raison |
+|---|---|---|
+| L'admin principal devient administrateur de la plateforme | **Non** : les admins v1 deviennent administrateurs de l'établissement | Ne jamais élever un privilège automatiquement ; `create-platform-admin` reste l'unique voie |
+| `pg_dump` automatique avant migration | Commande documentée dans le README, à lancer avant | Le conteneur de l'API n'embarque pas les outils clients PostgreSQL ; `--dry-run` permet de tout vérifier sans écrire |
+| Conteneur MySQL dédié (profil `migration`) | Lecture du conteneur `legacy-mysql` dans une transaction `READ ONLY` | Même garantie (MySQL refuse toute écriture), sans copie supplémentaire |
+| Incidents de surveillance migrés | **Reportés** : comptés dans le rapport, laissés dans la v1 | Le module de surveillance v2 n'existe pas encore ; rien n'est perdu puisque la base v1 n'est pas modifiée |
+
+### Règles de conversion ajoutées en cours de route
+
+- **Dates** : MySQL stocke des dates sans fuseau ; elles sont lues en heure de Paris (fuseau de PHP dans
+  la v1). La v1 mélangeait l'heure de PHP (`date()`) et l'UTC de MySQL (`NOW()`), d'où des fins de copie
+  « avant » leur début : elles sont ramenées au début et signalées. Le défaut est corrigé dans la v1
+  (`legacy/includes/db.php` aligne le fuseau de la session MySQL sur celui de PHP).
+- **Examen sans classe ni inscription** : ouvert à tous les étudiants en v1 ; attribué individuellement à
+  chaque étudiant migré pour garder le même comportement.
+- **Fin d'examen antérieure à son début** : fermeture fixée à l'ouverture + durée, signalée.
+- **Réponse courte sans réponse attendue** (la v1 n'en stockait pas) : question migrée en brouillon ; les
+  réponses des étudiants vont à l'enseignant au lieu de recevoir un 0 automatique.
+- **Copie jamais remise** : remise d'office à son échéance et corrigée par le moteur de la v2 (rédactions et
+  réponses courtes soumises à l'enseignant) ; si l'examen est encore ouvert, elle reste reprenable.
+- **Copie corrigée en v1** : notes conservées telles quelles et historisées (`answer_grades`, source
+  `manual` si un correcteur est connu) ; publiée, car l'étudiant voyait déjà sa note en v1. Le score est
+  recalculé comme somme des notes ; tout écart de plus de 0,5 point de pourcentage avec le score v1 est signalé.
+- **Mot de passe** : empreinte bcrypt conservée ; re-hachée en Argon2id à la première connexion. Une
+  empreinte non reconnue est signalée (l'utilisateur passera par « mot de passe oublié »).
+
+### Exécution sur la base de développement
+
+Simulation puis migration réelle : 23 comptes, 5 matières (+ 5 cours fusionnés), 8 examens, 13 questions,
+14 options, 5 copies, 5 réponses, 6 notifications et 8 entrées de journal repris ; 21 écarts, tous
+expliqués ci-dessus. Contrôles : connexion à la v2 avec un mot de passe de la v1, note identique à la v1
+(90 %, commentaire de l'enseignant conservé) ; seconde exécution sans aucune création.

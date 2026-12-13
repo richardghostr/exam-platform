@@ -84,6 +84,7 @@ if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'teacher') {
 </head>
 
 <body>
+<?php require __DIR__ . '/../../includes/v2-banner.php'; ?>
   <div class="app-container">
     <!-- Sidebar -->
    <?php include'sidebar.php'?>

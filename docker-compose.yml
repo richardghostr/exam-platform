@@ -47,6 +47,10 @@ services:
     environment:
       <<: *api-env
       EXAMSAFE_TEST_DATABASE_URL: postgresql+psycopg://examsafe:examsafe@db:5432/examsafe_test
+      # Migration v1 → v2 : lecture seule de la base MySQL de la v1 (profil « legacy » ou « migration »).
+      EXAMSAFE_LEGACY_DB_HOST: legacy-mysql
+      EXAMSAFE_LEGACY_DB_USER: examsafe_v1
+      EXAMSAFE_LEGACY_DB_PASSWORD: ${EXAMSAFE_LEGACY_DB_PASSWORD:-examsafe_v1}
     env_file:
       - path: .env
         required: false
@@ -135,6 +139,8 @@ services:
       APP_ENV: development
       SITE_URL: http://localhost:${EXAMSAFE_LEGACY_PORT:-8080}
       V2_URL: http://localhost:${EXAMSAFE_WEB_PORT:-3000}
+      # Bandeau « nouvelle version » dans la v1 : à n'activer qu'après la migration des données.
+      V2_ANNOUNCE: ${EXAMSAFE_V2_ANNOUNCE:-0}
       DB_HOST: legacy-mysql
       DB_USER: examsafe_v1
       DB_PASS: examsafe_v1

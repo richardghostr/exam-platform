@@ -105,6 +105,7 @@ $hideNavigation = isset($hideNavigation) && $hideNavigation === true;
 </head>
 
 <body>
+<?php require __DIR__ . '/../../includes/v2-banner.php'; ?>
     <?php if (!$hideNavigation): ?>
         <!-- Header -->
         <header class="header">

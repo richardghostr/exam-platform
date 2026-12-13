@@ -43,6 +43,21 @@ bash infra/legacy/smoke-test.sh                  # 45 vérifications de sécurit
 Elle est servie sur http://localhost:8080 ; ses e-mails arrivent aussi dans Mailpit. Les comptes du dump
 d'origine gardent leur mot de passe. Détails des corrections : [docs/07-application-v1.md](docs/07-application-v1.md).
 
+### Reprendre les données de la v1 dans la v2
+
+```bash
+docker compose --profile legacy up -d                                  # la base MySQL de la v1 doit tourner
+docker compose exec db pg_dump -U examsafe -d examsafe -Fc > avant-migration.dump   # sauvegarde de la v2
+docker compose exec api python -m app.cli migrate-legacy --dry-run     # simulation : rien n'est écrit
+docker compose exec api python -m app.cli migrate-legacy               # migration (rejouable sans doublon)
+```
+
+La base de la v1 est lue en lecture seule et n'est jamais modifiée. Comptes, classes, examens, questions,
+copies et notes sont repris dans un établissement « ExamSafe (historique v1) » ; chacun garde son mot de
+passe. Chaque écart est consigné dans `storage/migration-report.json`. Une fois la migration faite,
+`EXAMSAFE_V2_ANNOUNCE=1` affiche dans la v1 un bandeau qui renvoie vers la v2. Détails :
+[docs/05-migration.md](docs/05-migration.md).
+
 ### Créer le premier administrateur (hors démonstration)
 
 ```bash

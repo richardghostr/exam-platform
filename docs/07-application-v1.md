@@ -119,3 +119,13 @@ Limites connues :
 - l'interface v1 n'a pas été redessinée : la nouvelle interface est celle de la v2 ;
 - les questions « association » (matching) restent partielles ;
 - la v1 n'a pas de multi-établissements.
+
+## Couplage avec la v2 (suite)
+
+- **Horloge unique** : `includes/db.php` règle le fuseau de la session MySQL sur celui de PHP. Avant, `NOW()`
+  (UTC) et `date()` (Paris) différaient, ce qui datait certaines remises de copie avant leur début.
+  La connexion à la base n'affiche plus le détail technique d'une erreur (journalisé à la place).
+- **Migration des données** : `python -m app.cli migrate-legacy` reprend comptes, classes, examens, questions,
+  copies et notes dans la v2, sans modifier la base de la v1 (voir [05 — Migration](05-migration.md)).
+- **Bandeau « nouvelle version »** (`includes/v2-banner.php`) dans les trois espaces : désactivé par défaut,
+  activé par `V2_ANNOUNCE=1` (`EXAMSAFE_V2_ANNOUNCE=1` avec Docker Compose) une fois la migration faite.

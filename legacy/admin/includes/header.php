@@ -98,6 +98,7 @@
     </style>
 </head>
 <body>
+<?php require __DIR__ . '/../../includes/v2-banner.php'; ?>
     <div class="admin-container">
         <!-- Bouton pour ouvrir/fermer le menu -->
         

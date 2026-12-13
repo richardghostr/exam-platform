@@ -94,6 +94,9 @@ def grade(key: dict, response: dict | None) -> GradeResult:
         return GradeResult(q2(points if ok else Decimal(0)), details={"correct": ok})
 
     if qtype == "short_answer":
+        if not key.get("accepted_answers"):
+            # Question héritée de la v1 sans réponse attendue : seul un humain peut noter.
+            return GradeResult(None, needs_review=True, details={"no_expected_answer": True})
         cs = bool(key.get("case_sensitive"))
         given = _norm_text(str(response.get("text")), case_sensitive=cs)
         accepted = [_norm_text(a, case_sensitive=cs) for a in key.get("accepted_answers", [])]
