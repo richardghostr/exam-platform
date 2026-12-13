@@ -3,8 +3,29 @@
 import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { EmptyState, FigureRow, Loading, Notice, PageHeader } from "@/components/ui";
+import { useExams } from "@/lib/exams";
 import { useOrgStats } from "@/lib/org";
 import { useMe } from "@/lib/session";
+
+function ExamFigures() {
+  const exams = useExams();
+  if (exams.isPending) return <Loading />;
+  if (exams.isError) return <Notice tone="error">{exams.error.message}</Notice>;
+  const list = exams.data;
+  const sum = (f: (e: (typeof list)[number]) => number) => list.reduce((n, e) => n + f(e), 0);
+  return (
+    <section aria-labelledby="examens">
+      <h2 id="examens" className="mb-3">Examens</h2>
+      <FigureRow value={list.filter((e) => e.phase === "open").length} label="ouverts en ce moment" />
+      <FigureRow value={list.filter((e) => e.phase === "scheduled").length} label="programmés" />
+      <FigureRow value={sum((e) => e.submitted)} label="copies remises (examens non archivés)" />
+      <FigureRow value={sum((e) => e.pending_reviews)} label="réponses en attente de correction" tone={sum((e) => e.pending_reviews) ? "attention" : undefined} />
+      <Link href="/admin/exams" className="mt-4 inline-block font-semibold text-ink hover:underline">
+        Voir tous les examens
+      </Link>
+    </section>
+  );
+}
 
 function Overview() {
   const stats = useOrgStats();
@@ -41,10 +62,8 @@ function Overview() {
         <h2 id="activite" className="mb-3">Activité sur 30 jours</h2>
         <FigureRow value={active_members_30d} label="membres connectés au moins une fois" />
         <FigureRow value={new_members_30d} label="nouveaux membres" />
-        <p className="mt-4 text-sm text-graphite">
-          Les indicateurs d&apos;examens, de tentatives et d&apos;incidents apparaîtront ici dès que vos premiers examens seront publiés.
-        </p>
       </section>
+      <ExamFigures />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { BookOpenCheck, Building2, GraduationCap, KeyRound, LayoutGrid, LogOut, Menu, Users, X } from "lucide-react";
+import { BookOpenCheck, Building2, ClipboardList, GraduationCap, KeyRound, LayoutGrid, Library, LogOut, Menu, School, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -18,8 +18,13 @@ const NAV: Record<Exclude<Area, "account">, NavItem[]> = {
   admin: [
     { href: "/admin", label: "Vue d'ensemble", icon: LayoutGrid },
     { href: "/admin/members", label: "Membres", icon: Users },
+    { href: "/admin/classes", label: "Classes et matières", icon: School },
+    { href: "/admin/exams", label: "Examens", icon: ClipboardList },
   ],
-  teacher: [{ href: "/teacher", label: "Vue d'ensemble", icon: LayoutGrid }],
+  teacher: [
+    { href: "/teacher", label: "Mes examens", icon: LayoutGrid },
+    { href: "/teacher/questions", label: "Banque de questions", icon: Library },
+  ],
   student: [{ href: "/student", label: "Mes examens", icon: BookOpenCheck }],
   platform: [{ href: "/platform", label: "Établissements", icon: Building2 }],
 };
@@ -120,7 +125,8 @@ function Shell({ me, area, children }: { me: Me; area: Area; children: React.Rea
         <nav aria-label="Navigation principale" className="flex-1 px-3 py-2">
           <ul className="flex flex-col gap-0.5">
             {items.map(({ href, label, icon: Icon }) => {
-              const active = pathname === href;
+              // La rubrique reste active sur ses sous-pages (ex. /teacher/exams/… → « Mes examens »).
+              const active = pathname === href || (href.split("/").length > 2 && pathname.startsWith(`${href}/`)) || (items[0].href === href && !items.some((i) => i.href !== href && pathname.startsWith(i.href)) && pathname.startsWith(`${href}/`));
               return (
                 <li key={href}>
                   <Link

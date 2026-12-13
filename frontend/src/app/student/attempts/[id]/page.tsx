@@ -1,0 +1,323 @@
+"use client";
+
+import clsx from "clsx";
+import { Flag } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppShell } from "@/components/app-shell";
+import { WithRouteId } from "@/components/route-id";
+import { Button, ButtonLink, Loading, Notice } from "@/components/ui";
+import { api, ApiError } from "@/lib/api";
+import { TYPE_LABELS, points, type AttemptView, type ItemView, type Response } from "@/lib/exams";
+
+type SaveState = "idle" | "pending" | "saved" | "error";
+type Entry = { response: Response; flagged: boolean; revision: number; state: SaveState };
+
+const SAVE_DELAY = 700;
+
+function isAnswered(item: ItemView, r: Response): boolean {
+  if (item.options.length) return (r.option_ids ?? []).length > 0;
+  return Boolean((item.type === "numeric" ? r.value : r.text)?.trim());
+}
+
+function formatClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${pad(m)}:${pad(s % 60)}`;
+}
+
+function TakeExam({ id }: { id: string }) {
+  const [view, setView] = useState<AttemptView | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [entries, setEntries] = useState<Record<string, Entry>>({});
+  const [index, setIndex] = useState(0);
+  const [offset, setOffset] = useState(0); // horloge serveur − horloge locale
+  const [now, setNow] = useState(() => Date.now());
+  const [closedReason, setClosedReason] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedBy, setSubmittedBy] = useState<"user" | "timeout" | null>(null);
+  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const inflight = useRef<Set<Promise<unknown>>>(new Set());
+  const entriesRef = useRef(entries);
+  const commit = (next: Record<string, Entry>) => {
+    entriesRef.current = next;
+    setEntries(next);
+  };
+
+  // Les mises à jour d'état n'ont lieu qu'au retour de l'API (jamais pendant l'effet lui-même).
+  const load = useCallback(
+    () =>
+      api<AttemptView>(`/student/attempts/${id}`).then(
+        (v) => {
+          setOffset(new Date(v.server_now).getTime() - Date.now());
+          setView(v);
+          const init: Record<string, Entry> = {};
+          for (const s of v.sections) for (const it of s.items) init[it.question_id] = { response: it.response, flagged: it.flagged, revision: it.client_revision, state: "idle" };
+          entriesRef.current = init;
+          setEntries(init);
+          if (v.status !== "in_progress") setClosedReason("Cette copie a été remise.");
+        },
+        (e) => setLoadError(e instanceof ApiError ? e.message : "Chargement impossible."),
+      ),
+    [id],
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const items = useMemo(() => view?.sections.flatMap((s) => s.items.map((it) => ({ ...it, section: s.title }))) ?? [], [view]);
+  const remaining = view ? (new Date(view.deadline_at).getTime() - (now + offset)) / 1000 : 0;
+  const open = view?.status === "in_progress" && !closedReason;
+
+  const send = useCallback(
+    (qid: string) => {
+      const e = entriesRef.current[qid];
+      if (!e) return;
+      const mark = (state: SaveState) => {
+        const cur = entriesRef.current;
+        // Une réponse plus récente est déjà partie : ne pas écraser son état.
+        if (cur[qid].revision !== e.revision) return;
+        entriesRef.current = { ...cur, [qid]: { ...cur[qid], state } };
+        setEntries(entriesRef.current);
+      };
+      const p = api(`/student/attempts/${id}/answers/${qid}`, { method: "PUT", body: { response: e.response, flagged: e.flagged, client_revision: e.revision } })
+        .then(() => mark("saved"))
+        .catch((err) => {
+          if (err instanceof ApiError && (err.code === "time_over" || err.code === "attempt_closed")) setClosedReason(err.message);
+          mark("error");
+        })
+        .finally(() => inflight.current.delete(p));
+      inflight.current.add(p);
+    },
+    [id],
+  );
+
+  function change(qid: string, patch: Partial<Pick<Entry, "response" | "flagged">>) {
+    if (!open) return;
+    const prev = entriesRef.current;
+    commit({ ...prev, [qid]: { ...prev[qid], ...patch, revision: prev[qid].revision + 1, state: "pending" } });
+    clearTimeout(timers.current[qid]);
+    timers.current[qid] = setTimeout(() => send(qid), patch.flagged !== undefined ? 0 : SAVE_DELAY);
+  }
+
+  const flush = useCallback(async () => {
+    for (const [qid, t] of Object.entries(timers.current)) {
+      clearTimeout(t);
+      delete timers.current[qid];
+      send(qid);
+    }
+    await Promise.allSettled([...inflight.current]);
+  }, [send]);
+
+  const submit = useCallback(
+    async (auto: boolean) => {
+      setSubmitting(true);
+      await flush();
+      try {
+        await api(`/student/attempts/${id}/submit`, { method: "POST" });
+        setSubmittedBy(auto ? "timeout" : "user");
+        await load();
+      } catch (e) {
+        setSubmitting(false);
+        setClosedReason(e instanceof ApiError ? e.message : "La remise a échoué. Vos réponses enregistrées sont conservées ; réessayez.");
+      }
+    },
+    [flush, id, load],
+  );
+
+  // Fin du temps : remise automatique (le serveur la ferait de toute façon).
+  const deadline = view ? new Date(view.deadline_at).getTime() : 0;
+  useEffect(() => {
+    if (!open || !deadline) return;
+    const t = setTimeout(() => submit(true), Math.max(0, deadline - (Date.now() + offset)));
+    return () => clearTimeout(t);
+  }, [open, deadline, offset, submit]);
+
+  // Quitter avec des sauvegardes en attente : avertir.
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (Object.values(entriesRef.current).some((x) => x.state === "pending" || x.state === "error")) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, []);
+
+  // Retour du réseau : renvoyer ce qui a échoué.
+  useEffect(() => {
+    const retry = () => Object.entries(entriesRef.current).forEach(([qid, e]) => e.state === "error" && send(qid));
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [send]);
+
+  if (loadError) return <Notice tone="error">{loadError}</Notice>;
+  if (!view) return <Loading label="Ouverture de votre copie…" />;
+  if (view.status !== "in_progress") {
+    return (
+      <div className="flex max-w-xl flex-col gap-4">
+        <h1>{view.title}</h1>
+        <Notice tone="success">
+          {submittedBy === "timeout" ? "Le temps est écoulé : votre copie a été remise automatiquement." : "Votre copie a été remise."} Vous serez
+          notifié(e) quand les résultats seront publiés.
+        </Notice>
+        <div><ButtonLink href="/student">Retour à mes examens</ButtonLink></div>
+      </div>
+    );
+  }
+
+  const item = items[index];
+  const entry = entries[item.question_id];
+  const answered = items.filter((it) => isAnswered(it, entries[it.question_id]?.response ?? {})).length;
+  const failed = Object.values(entries).some((e) => e.state === "error");
+  const saving = Object.values(entries).some((e) => e.state === "pending");
+  const urgent = remaining < 300;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="sticky top-0 z-10 -mx-5 flex flex-wrap items-center justify-between gap-3 border-b border-seyes bg-paper/95 px-5 py-3 backdrop-blur sm:-mx-10 sm:px-10">
+        <div className="min-w-0">
+          <h1 className="truncate text-xl">{view.title}</h1>
+          <p className="text-sm text-graphite" aria-live="polite">
+            {answered}/{items.length} réponses · {failed ? <span className="text-margin">échec d&apos;enregistrement, nouvelle tentative au retour du réseau</span> : saving ? "enregistrement…" : "tout est enregistré"}
+          </p>
+        </div>
+        <p className={clsx("figure text-2xl", urgent ? "text-margin" : "text-ink")} role="timer" aria-label={`Temps restant : ${formatClock(remaining)}`}>
+          {formatClock(remaining)}
+        </p>
+      </header>
+
+      {closedReason && <Notice tone="error">{closedReason}</Notice>}
+      {index === 0 && view.instructions && <Notice>{view.instructions}</Notice>}
+
+      <div className="grid gap-8 lg:grid-cols-[1fr_14rem]">
+        <article aria-labelledby="enonce" className="paper-seyes rounded-sheet border border-seyes p-1">
+          <div className="rounded-sheet bg-paper/95 p-6">
+            {item.section && <p className="mb-1 text-sm text-graphite">{item.section}</p>}
+            <p className="mb-3 text-sm text-graphite">
+              Question {index + 1} sur {items.length} · {TYPE_LABELS[item.type]} · {points(item.points)} pt
+            </p>
+            <h2 id="enonce" className="mb-5 font-sans text-lg font-normal whitespace-pre-wrap text-ink-deep">{item.stem}</h2>
+            <AnswerInput item={item} response={entry.response} disabled={!open} onChange={(response) => change(item.question_id, { response })} />
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-seyes-soft pt-4">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={entry.flagged} disabled={!open} onChange={(e) => change(item.question_id, { flagged: e.target.checked })} className="accent-margin" />
+                Marquer pour y revenir
+              </label>
+              <div className="flex gap-2">
+                <Button variant="secondary" disabled={index === 0} onClick={() => setIndex(index - 1)}>Précédente</Button>
+                {index < items.length - 1 ? <Button onClick={() => setIndex(index + 1)}>Suivante</Button> : null}
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <aside aria-label="Navigation dans la copie" className="flex flex-col gap-4">
+          <ol className="grid grid-cols-6 gap-1.5 lg:grid-cols-5">
+            {items.map((it, i) => {
+              const e = entries[it.question_id];
+              const done = isAnswered(it, e?.response ?? {});
+              return (
+                <li key={it.question_id}>
+                  <button
+                    type="button"
+                    onClick={() => setIndex(i)}
+                    aria-current={i === index || undefined}
+                    aria-label={`Question ${i + 1}${done ? ", répondue" : ""}${e?.flagged ? ", marquée" : ""}`}
+                    className={clsx(
+                      "figure relative grid size-10 place-items-center rounded-control border text-sm",
+                      i === index ? "border-ink ring-2 ring-ink" : "border-seyes",
+                      done ? "bg-ink text-white" : "bg-white text-ink-deep",
+                    )}
+                  >
+                    {i + 1}
+                    {e?.flagged && <Flag className="absolute -top-1.5 -right-1.5 size-3.5 fill-margin text-margin" aria-hidden />}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <Button
+            onClick={() => {
+              const missing = items.length - answered;
+              const msg = missing ? `${missing} question(s) sans réponse. Remettre quand même votre copie ? Vous ne pourrez plus la modifier.` : "Remettre votre copie ? Vous ne pourrez plus la modifier.";
+              if (window.confirm(msg)) submit(false);
+            }}
+            pending={submitting}
+            disabled={!open}
+          >
+            Remettre ma copie
+          </Button>
+          <p className="text-sm text-graphite">Vos réponses sont enregistrées au fil de l&apos;eau. En cas de coupure, revenez sur cette page : vous reprendrez où vous en étiez.</p>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function AnswerInput({ item, response, disabled, onChange }: { item: ItemView; response: Response; disabled: boolean; onChange: (r: Response) => void }) {
+  if (item.options.length) {
+    const multi = item.type === "multiple_choice";
+    const chosen = new Set(response.option_ids ?? []);
+    return (
+      <fieldset disabled={disabled}>
+        <legend className="mb-2 text-sm text-graphite">{multi ? "Plusieurs réponses possibles" : "Une seule réponse"}</legend>
+        <div className="flex flex-col gap-2">
+          {item.options.map((o) => (
+            <label key={o.id} className={clsx("flex cursor-pointer items-center gap-3 rounded-control border bg-white px-4 py-3", chosen.has(o.id) ? "border-ink" : "border-seyes hover:border-graphite-soft")}>
+              <input
+                type={multi ? "checkbox" : "radio"}
+                name={item.question_id}
+                checked={chosen.has(o.id)}
+                onChange={(e) => {
+                  if (!multi) return onChange({ option_ids: [o.id] });
+                  const next = new Set(chosen);
+                  if (e.target.checked) next.add(o.id);
+                  else next.delete(o.id);
+                  onChange({ option_ids: item.options.map((x) => x.id).filter((x) => next.has(x)) });
+                }}
+                className="size-4 accent-ink"
+              />
+              {o.text}
+            </label>
+          ))}
+        </div>
+        {!multi && chosen.size > 0 && (
+          <button type="button" onClick={() => onChange({ option_ids: [] })} className="mt-2 text-sm text-ink hover:underline">Effacer ma réponse</button>
+        )}
+      </fieldset>
+    );
+  }
+  if (item.type === "numeric") {
+    return (
+      <label className="flex max-w-xs flex-col gap-1.5 text-sm font-semibold text-ink-deep">
+        Votre réponse
+        <input inputMode="decimal" value={response.value ?? ""} disabled={disabled} maxLength={60} onChange={(e) => onChange({ value: e.target.value })}
+          className="figure min-h-11 rounded-control border border-seyes bg-white px-3 text-base font-normal focus:border-ink" />
+      </label>
+    );
+  }
+  const essay = item.type === "essay";
+  const limit = essay ? 50000 : 500;
+  return (
+    <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-deep">
+      Votre réponse
+      <textarea value={response.text ?? ""} disabled={disabled} maxLength={limit} rows={essay ? 12 : 2} onChange={(e) => onChange({ text: e.target.value })}
+        className="rounded-control border border-seyes bg-white px-3 py-2 text-base font-normal leading-relaxed focus:border-ink" />
+      {essay && <span className="text-right font-normal text-graphite">{(response.text ?? "").length.toLocaleString("fr-FR")} caractères</span>}
+    </label>
+  );
+}
+
+export default function TakeExamPage() {
+  return (
+    <AppShell area="student">
+      <WithRouteId render={(id) => <TakeExam id={id} />} />
+    </AppShell>
+  );
+}

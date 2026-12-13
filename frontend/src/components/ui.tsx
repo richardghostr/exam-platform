@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import Link from "next/link";
 import { forwardRef, useId } from "react";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -139,5 +140,113 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
         {children && <div className="mt-2 text-graphite">{children}</div>}
       </div>
     </div>
+  );
+}
+
+type TextareaProps = React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: string; error?: string };
+
+export function Textarea({ label, hint, error, className, ...props }: TextareaProps) {
+  const id = useId();
+  return (
+    <div className={clsx("flex flex-col gap-1.5", className)}>
+      <label htmlFor={id} className="text-sm font-semibold text-ink-deep">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={hint || error ? `${id}-desc` : undefined}
+        {...props}
+        className={clsx(
+          "min-h-24 rounded-control border bg-white px-3 py-2 text-base text-ink-deep placeholder:text-graphite-soft",
+          error ? "border-margin" : "border-seyes hover:border-graphite-soft focus:border-ink",
+        )}
+      />
+      {(hint || error) && (
+        <p id={`${id}-desc`} className={clsx("text-sm", error ? "text-margin" : "text-graphite")}>
+          {error ?? hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function Checkbox({ label, hint, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { label: React.ReactNode; hint?: string }) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 py-1">
+      <input type="checkbox" {...props} className="mt-1 size-4 shrink-0 accent-ink" />
+      <span>
+        <span className="text-ink-deep">{label}</span>
+        {hint && <span className="block text-sm text-graphite">{hint}</span>}
+      </span>
+    </label>
+  );
+}
+
+/** Pastille d'état. `tone` porte le sens : à traiter (marge), terminé (valide), neutre. */
+export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "attention" | "done" | "ink"; children: React.ReactNode }) {
+  return (
+    <span
+      className={clsx(
+        "inline-flex items-center rounded-control px-2 py-0.5 text-sm font-semibold whitespace-nowrap",
+        tone === "neutral" && "bg-paper-deep text-graphite",
+        tone === "attention" && "bg-margin-soft text-margin",
+        tone === "done" && "bg-valid-soft text-valid",
+        tone === "ink" && "bg-seyes-soft text-ink",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function Tabs<T extends string>({ tabs, value, onChange, label }: { tabs: { id: T; label: string }[]; value: T; onChange: (id: T) => void; label: string }) {
+  return (
+    <div role="tablist" aria-label={label} className="mb-6 flex flex-wrap gap-1 border-b border-seyes">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={value === t.id}
+          onClick={() => onChange(t.id)}
+          className={clsx(
+            "-mb-px min-h-10 border-b-2 px-3 text-[0.9375rem]",
+            value === t.id ? "border-ink font-semibold text-ink" : "border-transparent text-graphite hover:text-ink-deep",
+          )}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Pager({ page, total, size, noun, onChange }: { page: number; total: number; size: number; noun: string; onChange: (p: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / size));
+  const count = `${total} ${noun}${total > 1 ? "s" : ""}`;
+  if (pages <= 1) return <p className="mt-3 text-sm text-graphite">{count}</p>;
+  return (
+    <nav aria-label="Pagination" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+      <Button variant="secondary" disabled={page <= 1} onClick={() => onChange(page - 1)}>Précédent</Button>
+      <span className="text-graphite">Page {page} sur {pages} — {count}</span>
+      <Button variant="secondary" disabled={page >= pages} onClick={() => onChange(page + 1)}>Suivant</Button>
+    </nav>
+  );
+}
+
+/** Lien présenté comme un bouton (navigation, pas d'action) : évite d'imbriquer un bouton dans un lien. */
+export function ButtonLink({ href, variant = "primary", children, className }: { href: string; variant?: "primary" | "secondary"; children: React.ReactNode; className?: string }) {
+  return (
+    <Link
+      href={href}
+      className={clsx(
+        "inline-flex min-h-10 items-center justify-center gap-2 rounded-control px-4 text-[0.9375rem] font-semibold transition-colors",
+        variant === "primary" ? "bg-ink text-white hover:bg-ink-hover" : "border border-seyes bg-white text-ink-deep hover:border-ink hover:text-ink",
+        className,
+      )}
+    >
+      {children}
+    </Link>
   );
 }

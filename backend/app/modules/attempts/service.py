@@ -391,7 +391,7 @@ async def save_answer(
 async def submit(db: AsyncSession, ctx: Context, attempt_id: uuid.UUID) -> Attempt:
     attempt = await _own_attempt(db, ctx, attempt_id, lock=True)
     if attempt.status == "in_progress":
-        reason = "timeout" if utcnow() > attempt.deadline_at + GRACE else "user"
+        reason = "timeout" if utcnow() >= attempt.deadline_at else "user"
         await finalize(db, attempt, reason=reason)
     return attempt
 

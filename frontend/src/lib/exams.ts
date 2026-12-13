@@ -1,0 +1,335 @@
+"use client";
+
+/** Classes, banque de questions, examens, passage et correction : types alignés sur l'API et hooks. */
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./api";
+import type { Page } from "./org";
+
+// ---------------------------------------------------------------- classes et matières
+
+export type Subject = { id: string; name: string; code: string | null };
+export type SchoolClass = { id: string; name: string; academic_year: string; archived: boolean; student_count: number; teacher_names: string[] };
+export type ClassMember = { user_id: string; first_name: string; last_name: string; email: string; role: "student" | "teacher"; student_number: string | null };
+
+export const useSubjects = () => useQuery({ queryKey: ["subjects"], queryFn: () => api<Subject[]>("/subjects") });
+export const useClasses = () => useQuery({ queryKey: ["classes"], queryFn: () => api<SchoolClass[]>("/classes") });
+export const useClassMembers = (id: string | null) =>
+  useQuery({ queryKey: ["classes", id, "members"], queryFn: () => api<ClassMember[]>(`/classes/${id}/members`), enabled: !!id });
+
+export function useInvalidate() {
+  const qc = useQueryClient();
+  return (...keys: string[]) => Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: [k] })));
+}
+
+// ---------------------------------------------------------------- questions
+
+export type QuestionType = "single_choice" | "multiple_choice" | "true_false" | "short_answer" | "numeric" | "essay";
+
+export const TYPE_LABELS: Record<QuestionType, string> = {
+  single_choice: "Choix unique",
+  multiple_choice: "Choix multiple",
+  true_false: "Vrai / faux",
+  short_answer: "Réponse courte",
+  numeric: "Réponse numérique",
+  essay: "Rédaction",
+};
+
+export type QuestionSettings = {
+  correct?: boolean;
+  accepted_answers?: string[];
+  case_sensitive?: boolean;
+  value?: number;
+  tolerance?: number;
+  model_answer?: string;
+};
+
+export type Question = {
+  id: string;
+  type: QuestionType;
+  type_label: string;
+  stem: string;
+  explanation: string | null;
+  default_points: number;
+  difficulty: number;
+  tags: string[];
+  subject_id: string | null;
+  shared: boolean;
+  status: "draft" | "ready" | "archived";
+  origin: string;
+  options: { id: string; text: string; is_correct: boolean }[];
+  settings: QuestionSettings;
+  owner_id: string;
+  owner_name: string;
+  editable: boolean;
+  used_in_exams: number;
+  updated_at: string;
+};
+
+export type QuestionInput = {
+  type: QuestionType;
+  stem: string;
+  explanation?: string | null;
+  default_points: number;
+  difficulty: number;
+  tags: string[];
+  subject_id: string | null;
+  shared: boolean;
+  status: "draft" | "ready";
+  options: { text: string; is_correct: boolean }[];
+  settings: QuestionSettings;
+};
+
+export type QuestionFilters = { q?: string; type?: QuestionType | ""; scope?: "all" | "mine" | "shared"; page: number };
+
+export const useQuestions = (f: QuestionFilters) =>
+  useQuery({
+    queryKey: ["questions", f],
+    queryFn: () => api<Page<Question>>("/questions", { query: { ...f, page_size: 20 } }),
+    placeholderData: (prev) => prev,
+  });
+
+// ---------------------------------------------------------------- examens (enseignant)
+
+export type ResultsPolicy = { show_score: boolean; show_answers: boolean; show_correct_answers: boolean; show_feedback: boolean };
+export type Phase = "draft" | "scheduled" | "open" | "closed" | "archived";
+
+export type ExamSummary = {
+  id: string;
+  title: string;
+  status: "draft" | "published" | "closed" | "archived";
+  phase: Phase;
+  opens_at: string;
+  closes_at: string;
+  duration_minutes: number;
+  question_count: number;
+  max_points: number;
+  assigned_students: number;
+  submitted: number;
+  in_progress: number;
+  pending_reviews: number;
+  results_published: boolean;
+  owner_name: string;
+};
+
+export type ExamItem = { question_id: string; type: QuestionType; type_label: string; stem: string; points: number; mcq_mode: "all_or_nothing" | "partial" };
+
+export type ExamDetail = ExamSummary & {
+  description: string | null;
+  instructions: string | null;
+  subject_id: string | null;
+  max_attempts: number;
+  passing_score_pct: number;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  results_policy: ResultsPolicy;
+  proctoring_policy: Record<string, boolean>;
+  sections: { title: string; items: ExamItem[] }[];
+  class_ids: string[];
+  user_ids: string[];
+  editable_content: boolean;
+  problems: string[];
+};
+
+export type ExamSettingsInput = {
+  title: string;
+  description: string | null;
+  instructions: string | null;
+  subject_id: string | null;
+  opens_at: string;
+  closes_at: string;
+  duration_minutes: number;
+  max_attempts: number;
+  passing_score_pct: number;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  results_policy: ResultsPolicy;
+  proctoring_policy: Record<string, boolean>;
+};
+
+export const PHASE_LABEL: Record<Phase, string> = {
+  draft: "Brouillon",
+  scheduled: "Programmé",
+  open: "Ouvert",
+  closed: "Fermé",
+  archived: "Archivé",
+};
+
+export const useExams = (status?: string) =>
+  useQuery({ queryKey: ["exams", status ?? ""], queryFn: () => api<ExamSummary[]>("/exams", { query: { status } }) });
+export const useExam = (id: string) => useQuery({ queryKey: ["exams", id], queryFn: () => api<ExamDetail>(`/exams/${id}`) });
+
+export function useExamAction(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ path, method = "POST", body }: { path: string; method?: "POST" | "PUT" | "DELETE"; body?: unknown }) =>
+      api<ExamDetail & { result?: string }>(`/exams/${id}${path}`, { method, body }),
+    onSuccess: (data) => {
+      if (data && "id" in data) qc.setQueryData(["exams", id], data);
+      qc.invalidateQueries({ queryKey: ["exams"] });
+      qc.invalidateQueries({ queryKey: ["attempts"] });
+    },
+  });
+}
+
+// ---------------------------------------------------------------- copies et correction (enseignant)
+
+export type AttemptRow = {
+  id: string;
+  student_id: string;
+  student_name: string;
+  number: number;
+  status: AttemptStatus;
+  started_at: string;
+  submitted_at: string | null;
+  submit_reason: "user" | "timeout" | "closed" | null;
+  score_points: number | null;
+  max_points: number;
+  pending_reviews: number;
+};
+
+export type AttemptStatus = "in_progress" | "submitted" | "graded" | "published" | "voided";
+
+export const ATTEMPT_STATUS_LABEL: Record<AttemptStatus, string> = {
+  in_progress: "En cours",
+  submitted: "À corriger",
+  graded: "Corrigée",
+  published: "Résultat publié",
+  voided: "Annulée",
+};
+
+export const SUBMIT_REASON_LABEL = { user: "remise par l'étudiant", timeout: "temps écoulé", closed: "examen fermé" } as const;
+
+export type Option = { id: string; text: string };
+export type Response = { option_ids?: string[]; value?: string; text?: string };
+
+export type AnswerKey = {
+  type: QuestionType;
+  points: string;
+  mcq_mode: string;
+  correct_option_ids: string[];
+  accepted_answers: string[];
+  case_sensitive: boolean;
+  value: number | null;
+  tolerance: number;
+  model_answer: string | null;
+  explanation: string | null;
+};
+
+export type ReviewItem = {
+  question_id: string;
+  type: QuestionType;
+  stem: string;
+  points: number;
+  options: Option[];
+  response: Response;
+  key: AnswerKey;
+  awarded: number | null;
+  needs_review: boolean;
+  grade_source: "auto" | "manual" | "ai_suggestion" | null;
+  feedback: string | null;
+  history: { source: string; points: number | null; feedback: string | null; grader_name: string | null; created_at: string }[];
+};
+
+export type Review = {
+  attempt: AttemptRow;
+  exam_id: string;
+  exam_title: string;
+  teacher_comment: string | null;
+  results_published: boolean;
+  sections: { title: string; items: ReviewItem[] }[];
+};
+
+export const useExamAttempts = (examId: string, enabled = true) =>
+  useQuery({ queryKey: ["attempts", "exam", examId], queryFn: () => api<AttemptRow[]>(`/exams/${examId}/attempts`), enabled });
+export const useReview = (attemptId: string) =>
+  useQuery({ queryKey: ["attempts", "review", attemptId], queryFn: () => api<Review>(`/attempts/${attemptId}/review`) });
+
+// ---------------------------------------------------------------- étudiant
+
+export type StudentExam = {
+  id: string;
+  title: string;
+  subject_name: string | null;
+  phase: "scheduled" | "open" | "closed";
+  opens_at: string;
+  closes_at: string;
+  duration_minutes: number;
+  question_count: number;
+  max_attempts: number;
+  attempts_used: number;
+  in_progress_attempt_id: string | null;
+  can_start: boolean;
+  results: { attempt_id: string; number: number; status: AttemptStatus; submitted_at: string | null; result_available: boolean }[];
+};
+
+export type ItemView = {
+  question_id: string;
+  type: QuestionType;
+  stem: string;
+  points: number;
+  options: Option[];
+  response: Response;
+  flagged: boolean;
+  client_revision: number;
+};
+
+export type AttemptView = {
+  id: string;
+  exam_id: string;
+  title: string;
+  instructions: string | null;
+  status: AttemptStatus;
+  started_at: string;
+  deadline_at: string;
+  server_now: string;
+  remaining_seconds: number;
+  sections: { title: string; items: ItemView[] }[];
+  answered: number;
+  total: number;
+};
+
+export type ResultItem = {
+  question_id: string;
+  type: QuestionType;
+  stem: string;
+  points: number;
+  options: Option[];
+  response: Response | null;
+  awarded: number | null;
+  correct_option_ids: string[] | null;
+  accepted_answers: string[] | null;
+  expected_value: number | null;
+  explanation: string | null;
+  feedback: string | null;
+};
+
+export type Result = {
+  attempt_id: string;
+  exam_title: string;
+  submitted_at: string | null;
+  score_points: number | null;
+  max_points: number;
+  score_pct: number | null;
+  passed: boolean | null;
+  teacher_comment: string | null;
+  sections: { title: string; items: ResultItem[] }[];
+};
+
+export const useStudentExams = () => useQuery({ queryKey: ["student", "exams"], queryFn: () => api<StudentExam[]>("/student/exams") });
+
+export type Notification = { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string };
+export const useNotifications = () => useQuery({ queryKey: ["notifications"], queryFn: () => api<Notification[]>("/notifications") });
+
+// ---------------------------------------------------------------- formats
+
+const fmt = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
+export const points = (n: number | null | undefined) => (n === null || n === undefined ? "—" : fmt.format(n));
+
+/** `datetime-local` ↔ ISO avec fuseau : l'API refuse les dates sans fuseau. */
+export function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+export const fromLocalInput = (value: string) => new Date(value).toISOString();
